@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+/*
+ * AI 解析兜底模块（云端大模型，OpenAI 兼容接口）
+ * 默认 DeepSeek，可用环境变量切换：
+ *   AI_API_KEY   必填，否则自动回退规则
+ *   AI_API_BASE  默认 https://api.deepseek.com/v1
+ *   AI_MODEL     默认 deepseek-chat
+ *
+ * 用法：
+ *   node aiParser.js "消息原文"
+ */
+'use strict';
+
+const AI_API_KEY = process.env.AI_API_KEY || '';
+const AI_API_BASE = process.env.AI_API_BASE || 'https://ark.cn-beijing.volces.com/api/v3';
+const AI_MODEL = process.env.AI_MODEL || 'doubao-seed-2-1-lite-260915';
+
+const CATEGORIES = ['学业考试类', '学科竞赛类', '文体活动类', '奖助评定类', '管理公示类', '征集招新类', '讲座宣讲类', '其他'];
+
+function buildSystemPrompt() {
+  return '你是校园通知解析助手。从用户消息中提取通知信息，只输出一个 JSON 对象，不要输出任何其他文字。' +
+    'JSON 字段：' +
+    'category（只能从以下选一个：' + CATEGORIES.join('、') + '）、' +
+    'title（通知主题，简短）、' +
+    'time_text（时间原文或规范化文本，如"11月15日 14:00-17:00"）、' +
+    'start_time（ISO 日期时间字符串，如"2026-11-15T14:00:00"，无法确定填空字符串）、' +
+    'end_time（同上，无法确定填空字符串）、' +
+    'location（地点，无法确定填空字符串）、' +
+    'confidence（high/medium/low）。' +
+    '只输出 JSON。';
+}
+
+function normalize(obj) {
+  const r = {};
+  r.category = CATEGORIES.includes(obj.category) ? obj.category : '其他';
+  r.title = String(obj.title || '').trim();
+  r.time_text = String(obj.time_text || '').trim();
+  r.start_time = String(obj.start_time || '').trim();
+  r.end_time = String(obj.end_time || '').trim();
+  r.location = String(obj.location || '').trim();
+  r.confidence = ['high', 'medium', 'low'].includes(obj.confidence) ? obj.confidence : 'medium';
+  return r;
+}
+
+function stripCodeFence(s) {
+  return String(s).replace(/```json/gi, '').replace(/```/g, '').trim();
+}
+
+async function parseWithAI(text) {
+  if (!AI_API_KEY) {
+    throw new Error('未配置 AI_API_KEY');
+  }
+  const reqBody = {
+    model: AI_MODEL,
+    temperature: 0,
+    messages: [
+      { role: 'system', content: buildSystemPrompt() },
+      { role: 'user', content: String(text) }
+    ]
+  };
+  // 豆包默认带深度思考，纯提取任务关掉，省 token
+  if (AI_API_BASE.includes('volces')) {
+    reqBody.thinking = { type: 'disabled' };
+  }
+  const res = await fetch(`${AI_API_BASE}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${AI_API_KEY}`
+    },
+    body: JSON.stringify(reqBody)
+  });
+  if (!res.ok) {
+    throw new Error('AI 接口返回 ' + res.status);
+  }
+  const data = await res.json();
+  const content = data.choices && data.choices[0] && data.choices[0].message
+    ? data.choices[0].message.content
+    : '';
+  const obj = JSON.parse(stripCodeFence(content));
+  return normalize(obj);
+}
+
+module.exports = { parseWithAI };
+
+if (require.main === module) {
+  const text = process.argv.slice(2).join(' ') || '因为天气原因，原定11月12日下午的耐力测试取消，改在11月15日（周日）14:00-17:00进行，地点信息学部操场。';
+  parseWithAI(text)
+    .then(r => console.log(JSON.stringify(r, null, 2)))
+    .catch(e => console.error('AI 解析失败:', e.message));
+}
