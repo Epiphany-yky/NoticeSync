@@ -110,6 +110,11 @@ async function handleGroupMessage(d) {
     console.log('[过滤] 非通知消息，已忽略');
     return;
   }
+  const dup = store.findDuplicate(notice);
+  if (dup) {
+    console.log(`[去重] 重复通知，已跳过：${notice.title}`);
+    return;
+  }
   store.insert(notice);
   console.log(`[解析] 类型=${notice.category} | 主题=${notice.title} | 时间=${notice.time_text} | 地点=${notice.location} | 置信=${notice.confidence} | 状态=${notice.status}`);
 }

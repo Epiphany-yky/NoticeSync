@@ -62,7 +62,7 @@ const server = http.createServer(async (req, res) => {
     if (!body.title || !body.content) {
       return sendJson(res, 400, { error: 'title 和 content 不能为空' });
     }
-    const record = store.insert({
+    const record = {
       category: body.category,
       title: body.title,
       publisher: body.publisher,
@@ -74,8 +74,11 @@ const server = http.createServer(async (req, res) => {
       source: body.source || 'upload',
       confidence: body.confidence,
       status: body.status || 'pending'
-    });
-    return sendJson(res, 201, record);
+    };
+    const dup = store.findDuplicate(record);
+    if (dup) return sendJson(res, 200, { notice: dup, duplicated: true });
+    const saved = store.insert(record);
+    return sendJson(res, 201, saved);
   }
 
   // 待确认列表

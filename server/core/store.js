@@ -32,6 +32,20 @@ function makeId() {
   return 'n' + Date.now() + '-' + Math.random().toString(16).slice(2, 6);
 }
 
+function makeDedupKey(record) {
+  const title = String(record.title || '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+  const m = String(record.time_text || '').match(/(\d{1,2})月(\d{1,2})[日号]/);
+  const date = m ? `${Number(m[1])}-${Number(m[2])}` : '';
+  if (!title || !date) return null;
+  return title + '|' + date;
+}
+
+function findDuplicate(record) {
+  const key = makeDedupKey(record);
+  if (!key) return null;
+  return readAll().find(n => makeDedupKey(n) === key) || null;
+}
+
 function list(query) {
   let arr = readAll();
   query = query || {};
@@ -95,4 +109,4 @@ function remove(id) {
   return true;
 }
 
-module.exports = { list, findById, insert, update, remove };
+module.exports = { list, findById, insert, update, remove, findDuplicate, makeDedupKey };
