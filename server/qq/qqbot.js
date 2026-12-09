@@ -70,8 +70,11 @@ function fmtTime(ts) {
   return d.toLocaleString('zh-CN', { hour12: false });
 }
 
-function stripMentions(text) {
-  return String(text).replace(/<@!?\S+>/g, '').trim();
+function stripTags(text) {
+  return String(text)
+    .replace(/<faceType=[^>]*>/g, '')
+    .replace(/<@!?\S+>/g, '')
+    .trim();
 }
 
 async function handleGroupMessage(d) {
@@ -96,7 +99,7 @@ async function handleGroupMessage(d) {
   console.log(`   ${record.raw_message}`);
   appendEvent(record);
 
-  const notice = await processRawMessage(stripMentions(content), {
+  const notice = await processRawMessage(stripTags(content), {
     source: 'qq',
     publisher: name,
     group_id: groupId,

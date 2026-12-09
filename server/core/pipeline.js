@@ -21,6 +21,7 @@ async function processRawMessage(rawText, meta) {
   try {
     parsed = await parseWithAI(text);
     parsed.ai_used = true;
+    parsed.content = text;
     parsed.time_text = parsed.time_text || '';
   } catch (e) {
     // 3. AI 失败才回退规则解析
