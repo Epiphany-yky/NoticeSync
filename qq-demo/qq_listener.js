@@ -17,15 +17,14 @@
 
 const fs = require('fs');
 const path = require('path');
-const { parseNotice, isNonNotice } = require('./parser');
-const { parseWithAI } = require('./aiParser');
+const { processRawMessage } = require('./pipeline');
+const store = require('./store');
 
 const WS_URL = process.argv[2] || process.env.SATORI_WS || 'ws://127.0.0.1:5600/v1/events';
 const TOKEN = process.env.SATORI_TOKEN || '';
 
 const DATA_DIR = path.join(__dirname, 'data');
 const EVENTS_FILE = path.join(DATA_DIR, 'qq_events.jsonl');
-const PARSED_FILE = path.join(DATA_DIR, 'parsed_notices.jsonl');
 const MEMBERS_FILE = path.join(__dirname, 'members.txt');
 
 function loadMembers() {
@@ -44,11 +43,6 @@ const members = loadMembers();
 function appendEvent(obj) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.appendFileSync(EVENTS_FILE, JSON.stringify(obj) + '\n', 'utf8');
-}
-
-function appendParsed(obj) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.appendFileSync(PARSED_FILE, JSON.stringify(obj) + '\n', 'utf8');
 }
 
 function fmtTime(ts) {
@@ -89,46 +83,21 @@ async function onMessageCreated(ev) {
   console.log(`   ${record.raw_message}`);
   appendEvent(record);
 
-  if (isNonNotice(record.raw_message)) {
+  const notice = await processRawMessage(record.raw_message, {
+    source: 'qq',
+    publisher: record.name,
+    group_id: record.group_id,
+    user_id: record.user_id,
+    message_time: record.time_text
+  });
+
+  if (!notice) {
     console.log('[过滤] 非通知消息，已忽略');
     return;
   }
 
-  let parsed = parseNotice(record.raw_message, { publisher: record.name });
-  parsed.start_time = '';
-  parsed.end_time = '';
-  const badTitle = /^(@全体成员|腾讯文档|\[群聊的聊天记录\]|统一回复)/;
-  const needAI = parsed.confidence !== 'high'
-    || parsed.category === '其他'
-    || !parsed.title
-    || badTitle.test(parsed.title);
-  if (needAI) {
-    try {
-      const ai = await parseWithAI(record.raw_message);
-      parsed = {
-        ...parsed,
-        category: ai.category !== '其他' ? ai.category : parsed.category,
-        title: ai.title || parsed.title,
-        time_text: ai.time_text || parsed.time || '',
-        start_time: ai.start_time || '',
-        end_time: ai.end_time || '',
-        location: ai.location || parsed.location,
-        confidence: ai.confidence || parsed.confidence
-      };
-      console.log('[AI兜底] 已用大模型解析');
-    } catch (e) {
-      parsed.time_text = parsed.time_text || parsed.time || '';
-      console.log('[AI兜底] 未启用或失败，使用规则结果:', e.message);
-    }
-  } else {
-    parsed.time_text = parsed.time || '';
-  }
-  parsed.group_id = record.group_id;
-  parsed.user_id = record.user_id;
-  parsed.message_time = record.time_text;
-  parsed.publisher = record.name;
-  appendParsed(parsed);
-  console.log(`[解析] 类型=${parsed.category} | 主题=${parsed.title} | 时间=${parsed.time_text} | 地点=${parsed.location} | 置信=${parsed.confidence}`);
+  store.insert(notice);
+  console.log(`[解析] 类型=${notice.category} | 主题=${notice.title} | 时间=${notice.time_text} | 地点=${notice.location} | 置信=${notice.confidence} | 状态=${notice.status}`);
 }
 
 function connect() {
