@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { processRawMessage } = require('../core/pipeline');
 const store = require('../core/store');
+const binding = require('../core/binding');
 
 const WS_URL = 'wss://api.sgroup.qq.com/websocket';
 const TOKEN_URL = 'https://bots.qq.com/app/getAppAccessToken';
@@ -99,7 +100,17 @@ async function handleGroupMessage(d) {
   console.log(`   ${record.raw_message}`);
   appendEvent(record);
 
-  const notice = await processRawMessage(stripTags(content), {
+  const stripped = stripTags(content);
+
+  // 绑定码消息：@机器人 绑定 123456
+  const bindMatch = stripped.match(/^绑定\s*(\d{6})$/);
+  if (bindMatch) {
+    const boundUser = binding.consumeBindCode(groupId, bindMatch[1]);
+    console.log(boundUser ? `[绑定] 成功：用户 ${boundUser} 已绑定群 ${groupId}` : '[绑定] 绑定码无效或已过期');
+    return;
+  }
+
+  const notice = await processRawMessage(stripped, {
     source: 'qq',
     publisher: name,
     group_id: groupId,
@@ -177,6 +188,12 @@ async function connect() {
           console.log('鉴权成功，机器人就绪，开始接收群消息');
         } else if (t === 'GROUP_AT_MESSAGE_CREATE' || t === 'GROUP_MESSAGE_CREATE') {
           handleGroupMessage(d);
+        } else if (t === 'GROUP_ADD_ROBOT') {
+          const gid = d.group_openid || '';
+          if (gid) {
+            binding.ensureGroup(gid, '');
+            console.log('[群事件] 机器人被加入群：' + gid);
+          }
         }
       } else if (op === 7 || op === 9) {
         console.log('网关要求重连 (op=' + op + ')');

@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+/*
+ * 群绑定模块（零依赖）
+ * - 群列表：qqbot 收到 GROUP_ADD_ROBOT 事件时记录
+ * - 绑定码：用户申请 6 位码，群里 @机器人 绑定码 后完成绑定
+ * 数据：server/data/groups.jsonl、user_groups.jsonl、pending_binds.jsonl
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const DATA_DIR = path.join(__dirname, '..', 'data');
+const GROUPS_FILE = path.join(DATA_DIR, 'groups.jsonl');
+const USER_GROUPS_FILE = path.join(DATA_DIR, 'user_groups.jsonl');
+const PENDING_FILE = path.join(DATA_DIR, 'pending_binds.jsonl');
+
+const BIND_EXPIRE_MS = 10 * 60 * 1000; // 10 分钟
+
+function readJsonl(file) {
+  if (!fs.existsSync(file)) return [];
+  const arr = [];
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    if (line.trim()) {
+      try { arr.push(JSON.parse(line)); } catch (_) {}
+    }
+  }
+  return arr;
+}
+
+function writeJsonl(file, arr) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(file, arr.map(x => JSON.stringify(x)).join('\n') + '\n', 'utf8');
+}
+
+function makeCode() {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function ensureGroup(groupId, name) {
+  const groups = readJsonl(GROUPS_FILE);
+  let g = groups.find(x => x.group_id === groupId);
+  if (!g) {
+    g = { group_id: groupId, name: name || '', created_at: new Date().toISOString() };
+    groups.push(g);
+    writeJsonl(GROUPS_FILE, groups);
+  }
+  return g;
+}
+
+function listGroups() {
+  return readJsonl(GROUPS_FILE);
+}
+
+function createBindCode(userId, groupId) {
+  ensureGroup(groupId, '');
+  const pending = readJsonl(PENDING_FILE);
+  // 清理过期码
+  const now = Date.now();
+  const fresh = pending.filter(p => p.expires_at > now);
+  const code = makeCode();
+  const item = {
+    code,
+    user_id: userId,
+    group_id: groupId,
+    expires_at: now + BIND_EXPIRE_MS
+  };
+  fresh.push(item);
+  writeJsonl(PENDING_FILE, fresh);
+  return { code, expires_at: item.expires_at };
+}
+
+function consumeBindCode(groupId, code) {
+  const pending = readJsonl(PENDING_FILE);
+  const now = Date.now();
+  const idx = pending.findIndex(p => p.group_id === groupId && p.code === code && p.expires_at > now);
+  if (idx === -1) return null;
+  const item = pending[idx];
+  pending.splice(idx, 1);
+  writeJsonl(PENDING_FILE, pending);
+
+  const ug = readJsonl(USER_GROUPS_FILE);
+  if (!ug.find(x => x.user_id === item.user_id && x.group_id === item.group_id)) {
+    ug.push({ user_id: item.user_id, group_id: item.group_id, created_at: new Date().toISOString() });
+    writeJsonl(USER_GROUPS_FILE, ug);
+  }
+  return item.user_id;
+}
+
+function listUserGroups(userId) {
+  const groups = readJsonl(GROUPS_FILE);
+  return readJsonl(USER_GROUPS_FILE)
+    .filter(x => x.user_id === userId)
+    .map(x => {
+      const g = groups.find(y => y.group_id === x.group_id);
+      return {
+        group_id: x.group_id,
+        name: g ? g.name : '',
+        bound_at: x.created_at
+      };
+    });
+}
+
+module.exports = { ensureGroup, listGroups, createBindCode, consumeBindCode, listUserGroups };

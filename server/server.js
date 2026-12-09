@@ -10,6 +10,8 @@
 const http = require('http');
 const store = require('./core/store');
 const { processRawMessage } = require('./core/pipeline');
+const auth = require('./core/auth');
+const binding = require('./core/binding');
 
 const PORT = Number(process.argv[2] || process.env.PORT || 3001);
 
@@ -26,10 +28,58 @@ function readBody(req) {
   });
 }
 
+function getAuthUser(req) {
+  const h = req.headers['authorization'] || '';
+  const m = h.match(/^Bearer\s+(.+)$/i);
+  if (!m) return null;
+  const payload = auth.verifyToken(m[1]);
+  return payload ? payload.uid : null;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
   const method = req.method;
+
+  // 注册
+  if (pathname === '/api/auth/register' && method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (_) {}
+    const r = auth.register(body.phone, body.password);
+    if (r.error) return sendJson(res, 400, r);
+    return sendJson(res, 201, r);
+  }
+
+  // 登录
+  if (pathname === '/api/auth/login' && method === 'POST') {
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (_) {}
+    const r = auth.login(body.phone, body.password);
+    if (r.error) return sendJson(res, 400, r);
+    return sendJson(res, 200, r);
+  }
+
+  // 以下群相关接口需要登录
+  const uid = getAuthUser(req);
+
+  if (pathname === '/api/groups' && method === 'GET') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    return sendJson(res, 200, { groups: binding.listGroups() });
+  }
+
+  if (pathname === '/api/groups/mine' && method === 'GET') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    return sendJson(res, 200, { groups: binding.listUserGroups(uid) });
+  }
+
+  if (pathname === '/api/groups/bind' && method === 'POST') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (_) {}
+    if (!body.group_id) return sendJson(res, 400, { error: 'group_id 不能为空' });
+    const r = binding.createBindCode(uid, body.group_id);
+    return sendJson(res, 200, r);
+  }
 
   // 粘贴文本 → 解析建议（不保存）
   if (pathname === '/api/parse' && method === 'POST') {
