@@ -17,13 +17,13 @@
 
 const fs = require('fs');
 const path = require('path');
-const { processRawMessage } = require('./pipeline');
-const store = require('./store');
+const { processRawMessage } = require('../core/pipeline');
+const store = require('../core/store');
 
 const WS_URL = process.argv[2] || process.env.SATORI_WS || 'ws://127.0.0.1:5600/v1/events';
 const TOKEN = process.env.SATORI_TOKEN || '';
 
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = path.join(__dirname, '..', 'data');
 const EVENTS_FILE = path.join(DATA_DIR, 'qq_events.jsonl');
 const MEMBERS_FILE = path.join(__dirname, 'members.txt');
 

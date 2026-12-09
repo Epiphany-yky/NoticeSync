@@ -1,5 +1,5 @@
 # 运行数据（含重复消息，不共享）
-qq-demo/data/
+server/data/
 
 # 依赖与安装包
 node_modules/

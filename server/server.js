@@ -8,8 +8,8 @@
 'use strict';
 
 const http = require('http');
-const store = require('./store');
-const { processRawMessage } = require('./pipeline');
+const store = require('./core/store');
+const { processRawMessage } = require('./core/pipeline');
 
 const PORT = Number(process.argv[2] || process.env.PORT || 3001);
 
