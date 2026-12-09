@@ -136,6 +136,15 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { notices: store.list({ status: 'pending' }) });
   }
 
+  // 回看原文
+  const mRaw = pathname.match(/^\/api\/notices\/([^/]+)\/raw$/);
+  if (mRaw && method === 'GET') {
+    const id = decodeURIComponent(mRaw[1]);
+    const item = store.findById(id);
+    if (!item) return sendJson(res, 404, { error: '通知不存在' });
+    return sendJson(res, 200, { id: item.id, raw: item.content });
+  }
+
   // 单条操作
   const mItem = pathname.match(/^\/api\/notices\/([^/]+)$/);
   if (mItem) {
