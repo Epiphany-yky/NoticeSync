@@ -53,7 +53,9 @@ function listGroups() {
 }
 
 function createBindCode(userId, groupId) {
-  ensureGroup(groupId, '');
+  const gid = groupId ? String(groupId) : '';
+  // 新流程允许「先拿码、后拉群」：group_id 为空时不绑定具体群
+  if (gid) ensureGroup(gid, '');
   const pending = readJsonl(PENDING_FILE);
   // 清理过期码
   const now = Date.now();
@@ -62,7 +64,7 @@ function createBindCode(userId, groupId) {
   const item = {
     code,
     user_id: userId,
-    group_id: groupId,
+    group_id: gid,
     expires_at: now + BIND_EXPIRE_MS
   };
   fresh.push(item);
@@ -73,15 +75,19 @@ function createBindCode(userId, groupId) {
 function consumeBindCode(groupId, code) {
   const pending = readJsonl(PENDING_FILE);
   const now = Date.now();
-  const idx = pending.findIndex(p => p.group_id === groupId && p.code === code && p.expires_at > now);
+  // 群绑定码只允许在指定群消费；无群绑定码可在任意群消费（消费时落定该群）
+  const idx = pending.findIndex(p =>
+    p.code === code && p.expires_at > now && (!p.group_id || p.group_id === groupId)
+  );
   if (idx === -1) return null;
   const item = pending[idx];
   pending.splice(idx, 1);
   writeJsonl(PENDING_FILE, pending);
 
+  ensureGroup(groupId, '');
   const ug = readJsonl(USER_GROUPS_FILE);
-  if (!ug.find(x => x.user_id === item.user_id && x.group_id === item.group_id)) {
-    ug.push({ user_id: item.user_id, group_id: item.group_id, created_at: new Date().toISOString() });
+  if (!ug.find(x => x.user_id === item.user_id && x.group_id === groupId)) {
+    ug.push({ user_id: item.user_id, group_id: groupId, created_at: new Date().toISOString() });
     writeJsonl(USER_GROUPS_FILE, ug);
   }
   return item.user_id;

@@ -40,9 +40,9 @@ class _GroupsScreenState extends State<GroupsScreen> {
     showStateError(context, state);
   }
 
-  Future<void> _requestBindCode(NoticeGroup group) async {
+  Future<void> _requestBindCode() async {
     final state = AppScope.read(context);
-    final code = await state.requestBindCode(group.groupId);
+    final code = await state.requestBindCode();
     if (!mounted) return;
     if (code == null) {
       showStateError(context, state);
@@ -50,7 +50,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
     }
     await showDialog<void>(
       context: context,
-      builder: (_) => _BindCodeDialog(group: group, code: code),
+      builder: (_) => _BindCodeDialog(code: code),
     );
     if (!mounted) return;
     await state.refreshGroups();
@@ -80,6 +80,17 @@ class _GroupsScreenState extends State<GroupsScreen> {
           padding: const EdgeInsets.only(bottom: 32),
           children: <Widget>[
             const _OnboardingCard(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _requestBindCode,
+                  icon: const Icon(Icons.pin_outlined),
+                  label: const Text('获取绑定码'),
+                ),
+              ),
+            ),
             _SectionTitle(
               title: '我关注的群',
               trailing: '${state.myGroups.length} 个',
@@ -90,7 +101,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
                 child: EmptyState(
                   icon: Icons.group_off_outlined,
                   title: '还没有绑定任何群',
-                  message: '在下方「机器人已加入的群」里点「获取绑定码」，\n然后到 QQ 群里 @机器人 绑定。',
+                  message: '先点上方「获取绑定码」，把机器人拉进群后\n发送绑定指令，刷新即可看到该群。',
                 ),
               )
             else
@@ -110,20 +121,17 @@ class _GroupsScreenState extends State<GroupsScreen> {
                 child: EmptyState(
                   icon: Icons.hub_outlined,
                   title: '机器人还没有加入任何群',
-                  message: '把机器人 QQ 号发给群主，邀请进群后刷新即可看到。',
+                  message: '先获取绑定码，再把机器人 QQ 号发给群主邀请进群，\n进群后在此发送绑定指令即可完成绑定。',
                 ),
               )
             else
               for (final group in state.groups)
                 _GroupTile(
                   group: group,
-                  subtitle: boundIds.contains(group.groupId) ? '已绑定，通知可见' : '未绑定',
+                  subtitle: boundIds.contains(group.groupId) ? '已绑定，通知可见' : '未绑定，可在该群发送绑定指令',
                   trailing: boundIds.contains(group.groupId)
                       ? const Icon(Icons.check_circle, size: 20, color: Color(0xFF2E7D32))
-                      : FilledButton.tonal(
-                          onPressed: () => _requestBindCode(group),
-                          child: const Text('获取绑定码'),
-                        ),
+                      : const Icon(Icons.pin_outlined, size: 20, color: Color(0xFF9AA3B2)),
                 ),
           ],
         ),
@@ -188,10 +196,10 @@ class _OnboardingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     const steps = <String>[
+      '点上方「获取绑定码」，得到 6 位数字码（10 分钟内有效）',
       '把机器人 QQ 号发给群主，请群主邀请机器人进群',
-      '刷新本页，在「机器人已加入的群」里找到该群',
-      '点「获取绑定码」，得到 6 位数字码（10 分钟内有效）',
-      '在该群发送：@机器人 绑定 123456，回到本页刷新',
+      '在目标群发送：@机器人 绑定 123456',
+      '回到本页刷新，「我关注的群」出现该群即绑定成功',
     ];
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 14, 16, 4),
@@ -250,9 +258,8 @@ class _OnboardingCard extends StatelessWidget {
 
 /// 绑定码弹窗：显示 6 位码与倒计时，可复制。
 class _BindCodeDialog extends StatefulWidget {
-  const _BindCodeDialog({required this.group, required this.code});
+  const _BindCodeDialog({required this.code});
 
-  final NoticeGroup group;
   final BindCode code;
 
   @override
@@ -289,7 +296,7 @@ class _BindCodeDialogState extends State<_BindCodeDialog> {
     final minutes = _remaining.inMinutes.toString().padLeft(2, '0');
     final seconds = _remaining.inSeconds.remainder(60).toString().padLeft(2, '0');
     return AlertDialog(
-      title: Text(widget.group.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: const Text('群绑定码'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -320,7 +327,7 @@ class _BindCodeDialogState extends State<_BindCodeDialog> {
           ),
           const SizedBox(height: 14),
           Text(
-            '在 QQ 群发送：',
+            '把机器人拉进目标群后，在群里发送：',
             style: captionStyleOf(context),
           ),
           const SizedBox(height: 4),
@@ -330,7 +337,7 @@ class _BindCodeDialogState extends State<_BindCodeDialog> {
           ),
           const SizedBox(height: 12),
           Text(
-            '绑定成功后回到本页刷新，「我关注的群」中会出现该群。',
+            '发送成功后回到本页刷新，「我关注的群」中会出现该群。',
             textAlign: TextAlign.center,
             style: captionStyleOf(context),
           ),

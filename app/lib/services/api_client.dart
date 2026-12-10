@@ -76,7 +76,7 @@ abstract class NoticeApi {
 
   Future<List<NoticeGroup>> fetchMyGroups();
 
-  Future<BindCode> requestBindCode(String groupId);
+  Future<BindCode> requestBindCode({String groupId = ''});
 
   /// `GET /api/calendar/subscribe`：订阅 URL（含私有 token）与添加指引。
   Future<CalendarSubscription> fetchCalendarSubscription();
@@ -343,9 +343,9 @@ class ApiClient implements NoticeApi {
   }
 
   @override
-  Future<BindCode> requestBindCode(String groupId) async {
+  Future<BindCode> requestBindCode({String groupId = ''}) async {
     final decoded = await _request('POST', '/api/groups/bind', body: <String, dynamic>{
-      'group_id': groupId,
+      if (groupId.trim().isNotEmpty) 'group_id': groupId.trim(),
     });
     if (decoded is! Map<String, dynamic>) throw const ApiException('绑定码响应格式不正确');
     return BindCode.fromJson(decoded);

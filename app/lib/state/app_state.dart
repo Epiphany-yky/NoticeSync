@@ -245,8 +245,8 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  Future<BindCode?> requestBindCode(String groupId) {
-    return _run<BindCode>(() => api.requestBindCode(groupId));
+  Future<BindCode?> requestBindCode({String groupId = ''}) {
+    return _run<BindCode>(() => api.requestBindCode(groupId: groupId));
   }
 
   /// `GET /api/calendar/subscribe`：拿到带私有 token 的订阅链接。

@@ -122,8 +122,8 @@ const server = http.createServer(async (req, res) => {
     if (!uid) return sendJson(res, 401, { error: '未登录' });
     let body = {};
     try { body = JSON.parse(await readBody(req)); } catch (_) {}
-    if (!body.group_id) return sendJson(res, 400, { error: 'group_id 不能为空' });
-    const r = binding.createBindCode(uid, body.group_id);
+    // 新流程：不选群直接拿码；group_id 为空表示「先拿码、后拉群」
+    const r = binding.createBindCode(uid, body.group_id || '');
     return sendJson(res, 200, r);
   }
 
