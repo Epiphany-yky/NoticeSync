@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../app_config.dart';
 import '../models/bind_code.dart';
 import '../models/notice_group.dart';
 import '../state/app_scope.dart';
@@ -116,12 +117,12 @@ class _GroupsScreenState extends State<GroupsScreen> {
               trailing: '${state.groups.length} 个',
             ),
             if (state.groups.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
                 child: EmptyState(
                   icon: Icons.hub_outlined,
                   title: '机器人还没有加入任何群',
-                  message: '先获取绑定码，再把机器人 QQ 号发给群主邀请进群，\n进群后在此发送绑定指令即可完成绑定。',
+                  message: '先获取绑定码，再把机器人 QQ（${AppConfig.robotQQ}）发给群主邀请进群，\n进群后发送绑定指令即可完成绑定。',
                 ),
               )
             else
@@ -195,9 +196,9 @@ class _OnboardingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    const steps = <String>[
+    final steps = <String>[
       '点上方「获取绑定码」，得到 6 位数字码（10 分钟内有效）',
-      '把机器人 QQ 号发给群主，请群主邀请机器人进群',
+      '把机器人 QQ（${AppConfig.robotQQ}）发给群主，请群主邀请机器人进群',
       '在目标群发送：@机器人 绑定 123456',
       '回到本页刷新，「我关注的群」出现该群即绑定成功',
     ];
@@ -327,7 +328,7 @@ class _BindCodeDialogState extends State<_BindCodeDialog> {
           ),
           const SizedBox(height: 14),
           Text(
-            '把机器人拉进目标群后，在群里发送：',
+            '把机器人 QQ（${AppConfig.robotQQ}）拉进目标群后，在群里发送：',
             style: captionStyleOf(context),
           ),
           const SizedBox(height: 4),

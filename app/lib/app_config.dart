@@ -14,6 +14,9 @@ class AppConfig {
   /// 副标题，用于登录页与关于页。
   static const String appSlogan = 'QQ 群校园通知自动收集与整理系统';
 
+  /// 官方机器人的 QQ 号，群绑定向导里直接展示给用户。
+  static const String robotQQ = '4011198964';
+
   /// 后端地址：部署在阿里云，手机直接用这个地址，用户无需配置。
   ///
   /// `192.0.2.x` 是 RFC 5737 的文档专用地址，仅作占位，不会被真实访问。
