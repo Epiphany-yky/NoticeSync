@@ -243,7 +243,7 @@ class NoticeStatsBar extends StatelessWidget {
         children: <Widget>[
           _StatItem(label: '已发布', value: published, color: theme.colorScheme.primary),
           _StatItem(label: '待确认', value: pending, color: const Color(0xFFB26A00)),
-          _StatItem(label: '总计', value: notices.length, color: const Color(0xFF4B5563)),
+          _StatItem(label: '总计', value: published, color: const Color(0xFF4B5563)),
         ],
       ),
     );
