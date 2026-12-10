@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../app_config.dart';
 import '../models/app_user.dart';
 import '../models/bind_code.dart';
+import '../models/calendar_subscription.dart';
 import '../models/notice.dart';
 import '../models/notice_group.dart';
 import '../models/parsed_draft.dart';
@@ -24,8 +27,10 @@ class AppState extends ChangeNotifier {
   bool _loadingPending = false;
   bool _loadingGroups = false;
   AppUser? _user;
+  String? _boundEmail;
   String _baseUrl = AppConfig.defaultApiBaseUrl;
   String? _error;
+  bool _sessionExpired = false;
   List<Notice> _notices = const <Notice>[];
   List<Notice> _pending = const <Notice>[];
   List<NoticeGroup> _groups = const <NoticeGroup>[];
@@ -42,6 +47,12 @@ class AppState extends ChangeNotifier {
   bool get loggedIn => _user != null;
 
   AppUser? get user => _user;
+
+  /// 已绑定的邮箱（本机记录，见 [SessionStore]）。
+  String? get boundEmail => _boundEmail;
+
+  /// 是否因为 401 被动退出登录，登录页据此提示「登录已过期」。
+  bool get sessionExpired => _sessionExpired;
 
   String get baseUrl => _baseUrl;
 
@@ -60,6 +71,7 @@ class AppState extends ChangeNotifier {
     final snapshot = await store.load();
     _baseUrl = ApiClient.normalizeBaseUrl(snapshot.baseUrl ?? AppConfig.defaultApiBaseUrl);
     api.baseUrl = _baseUrl;
+    _boundEmail = snapshot.boundEmail;
     final token = snapshot.token;
     if (token != null && token.isNotEmpty) {
       api.token = token;
@@ -92,6 +104,7 @@ class AppState extends ChangeNotifier {
   Future<void> logout() async {
     api.token = null;
     _user = null;
+    _boundEmail = null;
     _notices = const <Notice>[];
     _pending = const <Notice>[];
     _groups = const <NoticeGroup>[];
@@ -122,6 +135,8 @@ class AppState extends ChangeNotifier {
     try {
       _notices = await api.fetchNotices();
       _error = null;
+    } on UnauthorizedException {
+      _handleUnauthorized();
     } on ApiException catch (error) {
       _error = error.message;
     } catch (error) {
@@ -138,6 +153,8 @@ class AppState extends ChangeNotifier {
     try {
       _pending = await api.fetchPending();
       _error = null;
+    } on UnauthorizedException {
+      _handleUnauthorized();
     } on ApiException catch (error) {
       _error = error.message;
     } catch (error) {
@@ -160,6 +177,8 @@ class AppState extends ChangeNotifier {
       _groups = results[0];
       _myGroups = results[1];
       _error = null;
+    } on UnauthorizedException {
+      _handleUnauthorized();
     } on ApiException catch (error) {
       _error = error.message;
     } catch (error) {
@@ -230,6 +249,59 @@ class AppState extends ChangeNotifier {
     return _run<BindCode>(() => api.requestBindCode(groupId));
   }
 
+  /// `GET /api/calendar/subscribe`：拿到带私有 token 的订阅链接。
+  Future<CalendarSubscription?> loadCalendarSubscription() {
+    return _run<CalendarSubscription>(() => api.fetchCalendarSubscription());
+  }
+
+  /// 绑定 QQ 邮箱（邮箱地址 + 授权码），成功后本机记住该邮箱。
+  Future<bool> bindEmail({required String email, required String authCode}) async {
+    final bound = await _run<String>(() => api.bindEmail(email: email, authCode: authCode));
+    if (bound == null) return false;
+    _boundEmail = bound;
+    await store.saveBoundEmail(bound);
+    notifyListeners();
+    return true;
+  }
+
+  Future<bool> unbindEmail() async {
+    final done = await _run<bool>(() async {
+      await api.unbindEmail(email: _boundEmail ?? '');
+      return true;
+    });
+    if (done != true) return false;
+    _boundEmail = null;
+    await store.clearBoundEmail();
+    notifyListeners();
+    return true;
+  }
+
+  /// 登录页读取一次「登录已过期」提示，读完即清空，避免重复弹出。
+  bool consumeSessionExpired() {
+    if (!_sessionExpired) return false;
+    _sessionExpired = false;
+    return true;
+  }
+
+  /// 401 统一处理：清会话、回登录页，并标记需要提示一次。
+  ///
+  /// 并发请求同时返回 401 时，只有第一个会真正执行清理
+  /// （其余请求到达时 `_user` 已为 null，直接返回）。
+  void _handleUnauthorized() {
+    if (_user == null) return;
+    api.token = null;
+    _user = null;
+    _boundEmail = null;
+    _notices = const <Notice>[];
+    _pending = const <Notice>[];
+    _groups = const <NoticeGroup>[];
+    _myGroups = const <NoticeGroup>[];
+    _error = null;
+    _sessionExpired = true;
+    unawaited(store.clearSession());
+    notifyListeners();
+  }
+
   /// 回看原文：优先取 `/raw`，失败时退回通知正文。
   Future<String> loadRawText(Notice notice) async {
     try {
@@ -259,6 +331,8 @@ class AppState extends ChangeNotifier {
     _error = null;
     try {
       return await action();
+    } on UnauthorizedException {
+      _handleUnauthorized();
     } on ApiException catch (error) {
       _error = error.message;
     } catch (error) {

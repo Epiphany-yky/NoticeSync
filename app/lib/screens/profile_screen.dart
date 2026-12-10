@@ -1,26 +1,18 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 
 import '../app_config.dart';
 import '../models/notice.dart';
-import '../services/calendar_service.dart';
-import '../services/ics_builder.dart';
 import '../state/app_scope.dart';
 import '../theme/app_theme.dart';
+import 'calendar_subscribe_screen.dart';
+import 'email_bind_screen.dart';
 import 'groups_screen.dart';
 
-/// 「我的」页：账号、群绑定入口、服务器地址、ICS 导出、退出登录。
-class ProfileScreen extends StatefulWidget {
+/// 「我的」页：账号、群绑定、邮箱绑定、订阅日历、服务器地址、退出登录。
+class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
-  @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
-}
-
-class _ProfileScreenState extends State<ProfileScreen> {
-  bool _exporting = false;
-
-  Future<void> _editBaseUrl() async {
+  Future<void> _editBaseUrl(BuildContext context) async {
     final state = AppScope.read(context);
     final controller = TextEditingController(text: state.baseUrl);
     final value = await showDialog<String>(
@@ -30,9 +22,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         content: TextField(
           controller: controller,
           keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             hintText: AppConfig.defaultApiBaseUrl,
-            helperText: '模拟器用 10.0.2.2，真机用电脑局域网 IP',
+            helperText: '一般不用改，默认已指向部署好的服务器',
+            helperMaxLines: 2,
           ),
         ),
         actions: <Widget>[
@@ -45,65 +38,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     controller.dispose();
-    if (value == null || value.isEmpty || !mounted) return;
+    if (value == null || value.isEmpty || !context.mounted) return;
     await state.updateBaseUrl(value);
-    if (!mounted) return;
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('服务器地址已更新：${state.baseUrl}')));
   }
 
-  Future<void> _exportIcs() async {
-    final state = AppScope.read(context);
-    final notices = state.notices.where((notice) => notice.startAt != null).toList(growable: false);
-    if (notices.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('暂无可导出的通知（需要结构化时间）')));
-      return;
-    }
-    setState(() => _exporting = true);
-    try {
-      final content = IcsBuilder.buildCalendar(notices);
-      final path = await CalendarService.writeCalendarFile(content, IcsBuilder.suggestFileName(DateTime.now()));
-      if (!mounted) return;
-      setState(() => _exporting = false);
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('ICS 日历已生成'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text('已导出 ${notices.length} 条通知到：', style: captionStyleOf(context)),
-              const SizedBox(height: 6),
-              SelectableText(path, style: const TextStyle(fontSize: 12.5)),
-              const SizedBox(height: 12),
-              Text(
-                '• 用系统日历打开该文件即可导入；\n'
-                '• 把文件放到可访问的服务器上，用日历「订阅」该 URL，可随通知自动更新。',
-                style: captionStyleOf(context).copyWith(height: 1.6),
-              ),
-            ],
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                await Clipboard.setData(ClipboardData(text: content));
-                messenger.showSnackBar(const SnackBar(content: Text('ICS 内容已复制')));
-              },
-              child: const Text('复制内容'),
-            ),
-            FilledButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('知道了')),
-          ],
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _exporting = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('导出失败：$error')));
-    }
-  }
-
-  Future<void> _logout() async {
+  Future<void> _logout(BuildContext context) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -115,7 +56,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !context.mounted) return;
     await AppScope.read(context).logout();
   }
 
@@ -124,6 +65,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final state = AppScope.of(context);
     final theme = Theme.of(context);
     final user = state.user;
+    final email = state.boundEmail;
     return Scaffold(
       appBar: AppBar(title: const Text('我的')),
       body: ListView(
@@ -157,7 +99,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        user == null ? '请重新登录' : '已登录 · 关注 ${state.myGroups.length} 个群',
+                        user == null
+                            ? '请重新登录'
+                            : '已登录 · 关注 ${state.myGroups.length} 个群 · ${email == null ? '未绑定邮箱' : '已绑定邮箱'}',
                         style: const TextStyle(color: Colors.white70, fontSize: 12.5),
                       ),
                     ],
@@ -183,21 +127,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const Divider(indent: 16, endIndent: 16),
           ListTile(
+            leading: const Icon(Icons.alternate_email),
+            title: const Text('绑定邮箱'),
+            subtitle: Text(
+              email == null ? '绑定后自动收取邮件通知（QQ 邮箱授权码）' : '已绑定 $email',
+              style: captionStyleOf(context),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const EmailBindScreen()),
+            ),
+          ),
+          const Divider(indent: 16, endIndent: 16),
+          ListTile(
+            leading: const Icon(Icons.event_repeat_outlined),
+            title: const Text('订阅日历'),
+            subtitle: Text(
+              '复制订阅链接，粘贴到系统日历即可自动更新',
+              style: captionStyleOf(context),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const CalendarSubscribeScreen()),
+            ),
+          ),
+          const Divider(indent: 16, endIndent: 16),
+          ListTile(
             leading: const Icon(Icons.dns_outlined),
             title: const Text('服务器地址'),
             subtitle: Text(state.baseUrl, style: captionStyleOf(context)),
             trailing: const Icon(Icons.edit_outlined, size: 18),
-            onTap: _editBaseUrl,
-          ),
-          const Divider(indent: 16, endIndent: 16),
-          ListTile(
-            leading: const Icon(Icons.ios_share_outlined),
-            title: const Text('导出 ICS 日历'),
-            subtitle: Text('把 ${state.notices.length} 条通知导出为 .ics 文件', style: captionStyleOf(context)),
-            trailing: _exporting
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.chevron_right),
-            onTap: _exporting ? null : _exportIcs,
+            onTap: () => _editBaseUrl(context),
           ),
           const Divider(indent: 16, endIndent: 16),
           ListTile(
@@ -207,14 +167,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onTap: () => showAboutDialog(
               context: context,
               applicationName: AppConfig.appName,
-              applicationVersion: '1.0.0',
+              applicationVersion: AppConfig.appVersion,
               applicationLegalese: AppConfig.appSlogan,
               children: const <Widget>[
                 SizedBox(height: 12),
                 Text(
                   '客户端按项目文档实现：首页三视图（临期 / 时间线 / 全部）、'
-                  '登录与群绑定、主动上传与粘贴识别、待确认区人工闭环、'
-                  '单条加日历与 ICS 导出。\n\n'
+                  '登录与群绑定、邮箱绑定、主动上传与粘贴识别、待确认区人工闭环、'
+                  '单条加日历与订阅式 ICS。\n\n'
                   '技术栈：Flutter + REST API（Node.js 后端）。',
                   style: TextStyle(fontSize: 13, height: 1.6),
                 ),
@@ -225,7 +185,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ListTile(
             leading: const Icon(Icons.logout, color: Color(0xFFC62828)),
             title: const Text('退出登录', style: TextStyle(color: Color(0xFFC62828))),
-            onTap: _logout,
+            onTap: () => _logout(context),
           ),
         ],
       ),
@@ -245,7 +205,7 @@ class _GroupHeader extends StatelessWidget {
   }
 }
 
-/// 通知状态统计入口（便于演示与自测时快速确认数据量）。
+/// 通知状态统计（便于演示与自测时快速确认数据量）。
 class NoticeStatsBar extends StatelessWidget {
   const NoticeStatsBar({super.key, required this.notices});
 

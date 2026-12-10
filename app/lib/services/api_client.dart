@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../app_config.dart';
 import '../models/app_user.dart';
 import '../models/bind_code.dart';
+import '../models/calendar_subscription.dart';
 import '../models/notice.dart';
 import '../models/notice_group.dart';
 import '../models/parsed_draft.dart';
@@ -19,6 +20,12 @@ class ApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// 401：token 失效或过期，调用方应清空会话并回到登录页。
+class UnauthorizedException extends ApiException {
+  const UnauthorizedException([super.message = '登录已过期，请重新登录'])
+    : super(statusCode: 401);
 }
 
 /// 主动上传的结果：`duplicated == true` 表示后端命中去重规则，
@@ -70,6 +77,15 @@ abstract class NoticeApi {
   Future<List<NoticeGroup>> fetchMyGroups();
 
   Future<BindCode> requestBindCode(String groupId);
+
+  /// `GET /api/calendar/subscribe`：订阅 URL（含私有 token）与添加指引。
+  Future<CalendarSubscription> fetchCalendarSubscription();
+
+  /// `POST /api/email/bind`：绑定 QQ 邮箱（邮箱地址 + 授权码）。
+  Future<String> bindEmail({required String email, required String authCode});
+
+  /// `DELETE /api/email/unbind`：解除邮箱绑定。
+  Future<void> unbindEmail({String email = ''});
 }
 
 /// 基于 `package:http` 的实现，零状态耦合，便于测试时替换。
@@ -163,8 +179,19 @@ class ApiClient implements NoticeApi {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return decoded;
     }
-    final message = _errorMessage(decoded) ?? '请求失败（HTTP ${response.statusCode}）';
-    throw ApiException(message, statusCode: response.statusCode);
+    final serverMessage = _errorMessage(decoded);
+    switch (response.statusCode) {
+      case 401:
+        throw UnauthorizedException(serverMessage ?? '登录已过期，请重新登录');
+      case 403:
+        throw ApiException(
+          serverMessage ?? '没有权限操作该数据（可能不属于当前账号）',
+          statusCode: 403,
+        );
+      case 404:
+        throw ApiException(serverMessage ?? '数据不存在或已被删除', statusCode: 404);
+    }
+    throw ApiException(serverMessage ?? '请求失败（HTTP ${response.statusCode}）', statusCode: response.statusCode);
   }
 
   String? _errorMessage(dynamic decoded) {
@@ -322,5 +349,37 @@ class ApiClient implements NoticeApi {
     });
     if (decoded is! Map<String, dynamic>) throw const ApiException('绑定码响应格式不正确');
     return BindCode.fromJson(decoded);
+  }
+
+  @override
+  Future<CalendarSubscription> fetchCalendarSubscription() async {
+    final decoded = await _request('GET', '/api/calendar/subscribe');
+    if (decoded is! Map<String, dynamic>) throw const ApiException('订阅响应格式不正确');
+    final subscription = CalendarSubscription.fromJson(decoded);
+    if (subscription.url.isEmpty) throw const ApiException('服务器未返回订阅链接');
+    return subscription;
+  }
+
+  @override
+  Future<String> bindEmail({required String email, required String authCode}) async {
+    final decoded = await _request('POST', '/api/email/bind', body: <String, dynamic>{
+      'email': email.trim(),
+      'auth_code': authCode.trim(),
+    });
+    final fallback = email.trim();
+    if (decoded is Map && decoded['email'] != null) {
+      final value = decoded['email'].toString().trim();
+      return value.isEmpty ? fallback : value;
+    }
+    return fallback;
+  }
+
+  @override
+  Future<void> unbindEmail({String email = ''}) async {
+    await _request(
+      'DELETE',
+      '/api/email/unbind',
+      body: email.trim().isEmpty ? null : <String, dynamic>{'email': email.trim()},
+    );
   }
 }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_config.dart';
 import '../state/app_scope.dart';
 import '../theme/app_theme.dart';
+import '../utils/validators.dart';
 import 'register_screen.dart';
 
 /// 登录页：手机号 + 密码（文档「不登录 QQ」）。
@@ -32,6 +33,16 @@ class _LoginScreenState extends State<LoginScreen> {
       _baseUrlInitialized = true;
       _baseUrlController.text = AppScope.read(context).baseUrl;
     }
+    // 401 被动退出登录时只提示一次（见 AppState.consumeSessionExpired）。
+    final state = AppScope.read(context);
+    if (!state.sessionExpired) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!state.consumeSessionExpired()) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('登录已过期，请重新登录')),
+      );
+    });
   }
 
   @override
@@ -171,26 +182,22 @@ class _LoginScreenState extends State<LoginScreen> {
         TextButton.icon(
           onPressed: () => setState(() => _showServerConfig = !_showServerConfig),
           icon: Icon(_showServerConfig ? Icons.expand_less : Icons.expand_more, size: 18),
-          label: Text(_showServerConfig ? '收起服务器设置' : '服务器设置'),
+          label: Text(_showServerConfig ? '收起高级设置' : '高级设置'),
         ),
         if (_showServerConfig)
           TextFormField(
             controller: _baseUrlController,
             keyboardType: TextInputType.url,
-            decoration: const InputDecoration(
-              labelText: '后端地址',
+            decoration: InputDecoration(
+              labelText: '服务器地址',
               hintText: AppConfig.defaultApiBaseUrl,
-              helperText: '模拟器默认 10.0.2.2，真机填电脑局域网 IP',
-              prefixIcon: Icon(Icons.dns_outlined),
+              helperText: '一般不用改，默认已指向部署好的服务器',
+              prefixIcon: const Icon(Icons.dns_outlined),
             ),
           ),
       ],
     );
   }
 
-  String? _validatePhone(String? value) {
-    final text = (value ?? '').trim();
-    if (!RegExp(r'^1\d{10,14}$').hasMatch(text)) return '请输入正确的手机号';
-    return null;
-  }
+  String? _validatePhone(String? value) => validatePhone(value);
 }

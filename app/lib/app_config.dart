@@ -8,12 +8,23 @@ class AppConfig {
   /// App 名称（显示在标题栏与系统任务列表）。
   static const String appName = '通知同步';
 
+  /// 当前版本（与 `pubspec.yaml` 保持一致，便于「关于」页展示）。
+  static const String appVersion = '1.1.0';
+
   /// 副标题，用于登录页与关于页。
   static const String appSlogan = 'QQ 群校园通知自动收集与整理系统';
 
-  /// 默认服务器地址：Android 模拟器访问宿主机 127.0.0.1 的固定映射地址。
-  /// 真机联调时在「我的 → 服务器地址」改成局域网 IP 或公网地址。
-  static const String defaultApiBaseUrl = 'http://10.0.2.2:3001';
+  /// 后端地址：部署在阿里云，手机直接用这个地址，用户无需配置。
+  ///
+  /// `192.0.2.x` 是 RFC 5737 的文档专用地址，仅作占位，不会被真实访问。
+  /// 人1 部署完成后二选一改成真实公网地址：
+  /// 1. 直接改这里的 defaultValue，例如 `http://39.108.x.x:3001`；
+  /// 2. 不改代码，打包时用
+  ///    `flutter build apk --dart-define=NOTICESYNC_API_BASE_URL=http://39.108.x.x:3001`。
+  static const String defaultApiBaseUrl = String.fromEnvironment(
+    'NOTICESYNC_API_BASE_URL',
+    defaultValue: 'http://192.0.2.10:3001',
+  );
 
   /// 接口超时时间。
   static const Duration requestTimeout = Duration(seconds: 15);

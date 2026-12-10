@@ -2,7 +2,7 @@ name: notice_app
 description: "通知同步 · QQ 群校园通知自动收集与整理系统 Flutter 客户端"
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.11.5
