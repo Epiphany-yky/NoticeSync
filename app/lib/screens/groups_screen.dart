@@ -63,6 +63,34 @@ class _GroupsScreenState extends State<GroupsScreen> {
     if (!ok) showStateError(context, state);
   }
 
+  Future<void> _renameGroup(NoticeGroup group) async {
+    final state = AppScope.read(context);
+    final controller = TextEditingController(text: group.name);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('群备注名'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '给这个群起个名字'),
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || value.isEmpty || !mounted) return;
+    final ok = await state.renameGroup(group, value);
+    if (!mounted) return;
+    if (!ok) showStateError(context, state);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -136,9 +164,19 @@ class _GroupsScreenState extends State<GroupsScreen> {
                 _GroupTile(
                   group: group,
                   subtitle: boundIds.contains(group.groupId) ? '已绑定，通知可见' : '未绑定，可在该群发送绑定指令',
-                  trailing: Switch(
-                    value: group.enabled,
-                    onChanged: (value) => _toggleGroup(group, value),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      IconButton(
+                        tooltip: '备注群名',
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        onPressed: () => _renameGroup(group),
+                      ),
+                      Switch(
+                        value: group.enabled,
+                        onChanged: (value) => _toggleGroup(group, value),
+                      ),
+                    ],
                   ),
                 ),
           ],

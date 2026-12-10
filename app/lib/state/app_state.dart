@@ -199,6 +199,16 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// 给群设置备注名。
+  Future<bool> renameGroup(NoticeGroup group, String name) async {
+    final updated = await _run<NoticeGroup>(() => api.renameGroup(group.groupId, name));
+    if (updated == null) return false;
+    final index = _groups.indexWhere((item) => item.groupId == updated.groupId);
+    if (index >= 0) _groups[index] = updated;
+    notifyListeners();
+    return true;
+  }
+
   /// 状态流转：pending → published / discarded，published → discarded。
   Future<bool> setStatus(Notice notice, String status) async {
     final updated = await _run<Notice>(() => api.updateNotice(notice.id, <String, dynamic>{'status': status}));

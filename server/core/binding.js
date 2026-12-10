@@ -44,8 +44,21 @@ function ensureGroup(groupId, name) {
     g = { group_id: groupId, name: name || '', enabled: true, created_at: new Date().toISOString() };
     groups.push(g);
     writeJsonl(GROUPS_FILE, groups);
+  } else if (name && !g.name) {
+    // 拿到真群名后补上（不覆盖用户手动备注的名字）
+    g.name = String(name).trim();
+    writeJsonl(GROUPS_FILE, groups);
   }
   return g;
+}
+
+function renameGroup(groupId, name) {
+  const groups = readJsonl(GROUPS_FILE);
+  const g = groups.find(x => x.group_id === groupId);
+  if (!g) return null;
+  g.name = String(name || '').trim();
+  writeJsonl(GROUPS_FILE, groups);
+  return { group_id: g.group_id, name: g.name, enabled: g.enabled !== false };
 }
 
 function listGroups() {
@@ -127,4 +140,4 @@ function listUserGroups(userId) {
     });
 }
 
-module.exports = { ensureGroup, listGroups, setGroupEnabled, getGroupEnabled, createBindCode, consumeBindCode, listUserGroups };
+module.exports = { ensureGroup, listGroups, setGroupEnabled, getGroupEnabled, renameGroup, createBindCode, consumeBindCode, listUserGroups };

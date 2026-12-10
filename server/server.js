@@ -142,6 +142,19 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, updated);
   }
 
+  // 群备注名：PUT /api/groups/{group_id}  { "name": "备注名" }
+  const mGroupRename = pathname.match(/^\/api\/groups\/([^/]+)$/);
+  if (mGroupRename && method === 'PUT') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (_) {}
+    const name = String(body.name || '').trim();
+    if (!name) return sendJson(res, 400, { error: 'name 不能为空' });
+    const updated = binding.renameGroup(decodeURIComponent(mGroupRename[1]), name);
+    if (!updated) return sendJson(res, 404, { error: '群不存在' });
+    return sendJson(res, 200, updated);
+  }
+
   // 已绑定邮箱（脱敏）
   if (pathname === '/api/email/status' && method === 'GET') {
     if (!uid) return sendJson(res, 401, { error: '未登录' });

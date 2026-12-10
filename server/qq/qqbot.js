@@ -78,6 +78,33 @@ function stripTags(text) {
     .trim();
 }
 
+// 官方 API 获取群名（仅白名单机器人可用，失败返回空）
+async function fetchGroupName(groupId) {
+  try {
+    const token = await getAccessToken();
+    const res = await fetch(`https://api.sgroup.qq.com/v2/groups/${encodeURIComponent(groupId)}/info`, {
+      headers: { Authorization: 'QQBot ' + token }
+    });
+    if (!res.ok) return '';
+    const data = await res.json();
+    return String(data.group_name || '').trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+// 给没有名字的群补真群名
+async function refreshGroupNames() {
+  const unnamed = binding.listGroups().filter(g => !g.name);
+  for (const g of unnamed) {
+    const name = await fetchGroupName(g.group_id);
+    if (name) {
+      binding.ensureGroup(g.group_id, name);
+      console.log(`[群名] ${g.group_id} -> ${name}`);
+    }
+  }
+}
+
 async function handleGroupMessage(d) {
   const groupId = d.group_openid || '';
 
@@ -196,6 +223,7 @@ async function connect() {
         const t = payload.t;
         if (t === 'READY') {
           console.log('鉴权成功，机器人就绪，开始接收群消息');
+          refreshGroupNames().catch(() => {});
         } else if (t === 'GROUP_AT_MESSAGE_CREATE' || t === 'GROUP_MESSAGE_CREATE') {
           handleGroupMessage(d);
         } else if (t === 'GROUP_ADD_ROBOT') {
@@ -203,6 +231,7 @@ async function connect() {
           if (gid) {
             binding.ensureGroup(gid, '');
             console.log('[群事件] 机器人被加入群：' + gid);
+            refreshGroupNames().catch(() => {});
           }
         }
       } else if (op === 7 || op === 9) {

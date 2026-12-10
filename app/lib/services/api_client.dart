@@ -79,6 +79,9 @@ abstract class NoticeApi {
   /// `PUT /api/groups/{group_id}/enabled`：切换该群的采集开关。
   Future<NoticeGroup> setGroupEnabled(String groupId, bool enabled);
 
+  /// `PUT /api/groups/{group_id}`：给群设置备注名。
+  Future<NoticeGroup> renameGroup(String groupId, String name);
+
   Future<BindCode> requestBindCode({String groupId = ''});
 
   /// `GET /api/calendar/subscribe`：订阅 URL（含私有 token）与添加指引。
@@ -353,6 +356,17 @@ class ApiClient implements NoticeApi {
       body: <String, dynamic>{'enabled': enabled},
     );
     if (decoded is! Map<String, dynamic>) throw const ApiException('群开关响应格式不正确');
+    return NoticeGroup.fromJson(decoded);
+  }
+
+  @override
+  Future<NoticeGroup> renameGroup(String groupId, String name) async {
+    final decoded = await _request(
+      'PUT',
+      '/api/groups/${Uri.encodeComponent(groupId)}',
+      body: <String, dynamic>{'name': name},
+    );
+    if (decoded is! Map<String, dynamic>) throw const ApiException('群名响应格式不正确');
     return NoticeGroup.fromJson(decoded);
   }
 
