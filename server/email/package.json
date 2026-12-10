@@ -2,10 +2,12 @@
   "name": "noticesync-email",
   "private": true,
   "scripts": {
-    "check:qq-mail": "powershell.exe -NoProfile -File ./qq_mail.ps1",
-    "preview:qq-mail": "powershell.exe -NoProfile -File ./qq_mail.ps1 -Preview",
-    "import:qq-mail": "powershell.exe -NoProfile -File ./qq_mail.ps1 -Import",
-    "sync:qq-mail": "powershell.exe -NoProfile -File ./qq_mail.ps1 -Sync"
+    "check:qq-mail": "node qq_mail.js check",
+    "preview:qq-mail": "node qq_mail.js preview latest",
+    "import:qq-mail": "node qq_mail.js import",
+    "sync:qq-mail": "node qq_mail.js sync 20",
+    "sync:qq-mail:save": "node qq_mail.js sync 20 --save",
+    "sync:qq-mail:watch": "node qq_mail.js sync 20 --watch --save"
   },
   "dependencies": {
     "imapflow": "2.12.2",

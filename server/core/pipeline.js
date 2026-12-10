@@ -9,27 +9,33 @@
 const { parseNotice, isNonNotice } = require('./parser');
 const { parseWithAI } = require('./aiParser');
 
-async function processRawMessage(rawText, meta) {
+async function processRawMessage(rawText, meta, options) {
   meta = meta || {};
+  options = options || {};
+  const useAI = options.useAI !== false;
   const text = String(rawText || '').trim();
 
   // 1. 便宜的非通知过滤（只挡闲聊，不做字段解析）
   if (isNonNotice(text)) return null;
 
-  // 2. AI 优先解析
+  // 2. AI 优先解析；调用方可显式关闭 AI，直接走规则
   let parsed;
-  try {
-    parsed = await parseWithAI(text);
-    parsed.ai_used = true;
-    parsed.content = text;
-    parsed.time_text = parsed.time_text || '';
-  } catch (e) {
-    // 3. AI 失败才回退规则解析
+  if (useAI) {
+    try {
+      parsed = await parseWithAI(text);
+      parsed.ai_used = true;
+      parsed.content = text;
+    } catch (e) {
+      // 3. AI 失败才回退规则解析
+      parsed = parseNotice(text, { publisher: meta.publisher });
+      parsed.ai_used = false;
+      parsed.ai_error = e.message;
+    }
+  } else {
     parsed = parseNotice(text, { publisher: meta.publisher });
-    parsed.time_text = parsed.time_text || parsed.time || '';
     parsed.ai_used = false;
-    parsed.ai_error = e.message;
   }
+  parsed.time_text = parsed.time_text || parsed.time || '';
   delete parsed.time;
 
   // 4. 状态决策

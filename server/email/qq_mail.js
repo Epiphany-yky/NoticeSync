@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { ImapFlow } = require('imapflow');
 const { simpleParser } = require('mailparser');
+const { processRawMessage } = require('../core/pipeline');
 
 const DEFAULT_SUBJECT = '【测试】校园讲座通知';
 const MAX_HEADERS = 50;
@@ -171,45 +172,78 @@ async function scanInbox(auth, { limit = DEFAULT_BATCH_SIZE, cursor } = {}) {
   });
 }
 
-function localNoticeParser() {
-  // This CLI processes mail locally. Core reads its AI key on first import.
-  delete process.env.AI_API_KEY;
-  return require('../core/pipeline').processRawMessage;
+async function parseMail(rawText, meta, options) {
+  const opts = options || {};
+  return processRawMessage(rawText, meta, { useAI: opts.useAI === true });
 }
 
-function savePendingMail(auth, mail, notice) {
+function normalizeTitle(title) {
+  return String(title || '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+}
+
+function makeDedupKey(record) {
+  const title = normalizeTitle(record && record.title);
+  const m = String((record && record.time_text) || '').match(/(\d{1,2})月(\d{1,2})[日号]/);
+  if (!title || !m) return null;
+  return title + '|' + Number(m[1]) + '-' + Number(m[2]);
+}
+
+function findDuplicateForUser(store, userId, record) {
+  if (!store || typeof store.list !== 'function') return null;
+  const key = makeDedupKey(record);
+  if (!key) return null;
+  const owner = String(userId || '');
+  return store.list({}).find(item =>
+    String(item.user_id || '') === owner && makeDedupKey(item) === key
+  ) || null;
+}
+
+function savePendingMail(store, userId, auth, mail, notice) {
+  if (!store || typeof store.insert !== 'function') {
+    throw new MailReadError('通知库不可用，无法写入待确认列表。');
+  }
   if (!/^[1-9]\d*$/.test(mail.uidValidity)) {
     throw new MailReadError('无法确认收件箱的 UIDVALIDITY，请重新连接后重试。');
   }
-  const mailIdentity = JSON.stringify([auth.user.toLowerCase(), 'INBOX', mail.uidValidity, mail.uid]);
+  const owner = String(userId || '');
+  const email = String(auth.user || '').toLowerCase();
+  const mailIdentity = JSON.stringify([owner, email, 'INBOX', mail.uidValidity, mail.uid]);
   const id = 'qqmail-' + createHash('sha256').update(mailIdentity).digest('hex');
-  const store = require('../core/store');
   const existing = store.findById(id);
   if (existing) return { id: existing.id, duplicate: true };
-  store.insert({
+
+  const record = {
     ...notice,
     id,
     title: mail.subject,
     content: mail.content,
+    source: 'email',
     status: 'pending'
-  });
-  return { id, duplicate: false };
+  };
+  if (owner) record.user_id = owner;
+
+  const duplicate = findDuplicateForUser(store, owner, record);
+  if (duplicate) return { id: duplicate.id, duplicate: true };
+
+  const saved = store.insert(record);
+  return { id: saved.id, duplicate: false };
 }
 
-async function importMail(auth, uid, subject) {
+async function importMail(auth, uid, subject, options) {
+  const opts = options || {};
   const mail = await readMail(auth, uid, subject);
-  const parsed = await localNoticeParser()(mail.rawText, mail.meta);
+  const parsed = await parseMail(mail.rawText, mail.meta, { useAI: opts.useAI === true });
   if (!parsed) {
     console.log('这封邮件未识别为通知。');
     return;
   }
-  const { id, duplicate } = savePendingMail(auth, mail, parsed);
+  const { id, duplicate } = savePendingMail(opts.store, opts.userId, auth, mail, parsed);
   console.log(duplicate
     ? `这封邮件已导入，已保留原通知（ID ${id}）。`
     : `邮件已解析并写入待确认列表（ID ${id}）。`);
 }
 
-async function summarizeBatch(auth, messages, parseNotice, save) {
+async function summarizeBatch(auth, messages, parse, save) {
   const results = [];
   for (const mail of messages) {
     if (mail.reason) {
@@ -217,7 +251,7 @@ async function summarizeBatch(auth, messages, parseNotice, save) {
       continue;
     }
     const { uid, subject, content, meta, attachments } = mail;
-    const parsed = content ? await parseNotice(mail.rawText, meta) : null;
+    const parsed = content ? await parse(mail.rawText, meta) : null;
     const notice = parsed ? {
       category: parsed.category,
       time_text: parsed.time_text,
@@ -227,7 +261,7 @@ async function summarizeBatch(auth, messages, parseNotice, save) {
     const result = { uid, subject, content, ...meta, attachments, notice };
     if (!content) result.reason = '邮件没有可读取的正文。';
     if (save && parsed) {
-      const { id, duplicate } = savePendingMail(auth, mail, parsed);
+      const { id, duplicate } = save(auth, mail, parsed);
       result.saved = id;
       result.duplicate = duplicate;
     }
@@ -236,13 +270,20 @@ async function summarizeBatch(auth, messages, parseNotice, save) {
   return results;
 }
 
-async function syncMailbox(auth, { limit, watch, save }) {
-  const parseNotice = localNoticeParser();
+async function syncMailbox(auth, options) {
+  const opts = options || {};
+  const limit = Number(opts.limit || DEFAULT_BATCH_SIZE);
+  const watch = opts.watch === true;
+  const useAI = opts.useAI === true;
+  const parse = (rawText, meta) => parseMail(rawText, meta, { useAI });
+  const save = opts.save
+    ? (mailAuth, mail, notice) => savePendingMail(opts.store, opts.userId, mailAuth, mail, notice)
+    : null;
   let cursor;
   do {
     try {
       const batch = await scanInbox(auth, { limit, cursor });
-      const messages = await summarizeBatch(auth, batch.messages, parseNotice, save);
+      const messages = await summarizeBatch(auth, batch.messages, parse, save);
       if (!watch || !cursor || messages.length) console.log(JSON.stringify({ messages }, null, 2));
       cursor = batch.cursor;
     } catch (error) {
@@ -258,29 +299,56 @@ function reportNoMatch(checked) {
   process.exitCode = 2;
 }
 
-async function main() {
-  const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+function readCredentials() {
+  const envUser = String(process.env.QQ_MAIL_USER || '').trim();
+  const envPass = String(process.env.QQ_MAIL_PASS || '').trim();
+  if (envUser && envPass) return { user: envUser, pass: envPass };
+  if (process.stdin.isTTY) {
+    throw new MailReadError('请通过 QQ_MAIL_USER / QQ_MAIL_PASS 环境变量提供邮箱和授权码。');
+  }
+  let input;
+  try {
+    input = JSON.parse(fs.readFileSync(0, 'utf8'));
+  } catch {
+    throw new MailReadError('未读取到凭证，请设置 QQ_MAIL_USER / QQ_MAIL_PASS 环境变量。');
+  }
   const user = input.user?.trim();
   const pass = input.pass?.trim();
   if (!user || !pass) throw new MailReadError('请输入完整的 QQ 邮箱地址和授权码。');
-  const auth = { user, pass };
+  return { user, pass };
+}
 
+async function main() {
+  const auth = readCredentials();
   const [mode, firstArg, secondArg, ...otherArgs] = process.argv.slice(2);
+  const extra = [secondArg, ...otherArgs].filter(Boolean);
+  const flags = extra.filter(arg => arg.startsWith('--'));
+  const positional = extra.filter(arg => !arg.startsWith('--'));
+  const useAI = flags.includes('--ai');
+  const userId = String(process.env.QQ_MAIL_USER_ID || 'local').trim() || 'local';
+
   if (mode === 'sync') {
-    const flags = [secondArg, ...otherArgs];
+    const save = flags.includes('--save');
     await syncMailbox(auth, {
       limit: Number(firstArg || DEFAULT_BATCH_SIZE),
       watch: flags.includes('--watch'),
-      save: flags.includes('--save')
+      save,
+      store: save ? require('../core/store') : undefined,
+      userId,
+      useAI
     });
     return;
   }
   if (mode === 'import') {
-    await importMail(auth, Number(firstArg), secondArg || DEFAULT_SUBJECT);
+    await importMail(auth, Number(firstArg), positional[0] || DEFAULT_SUBJECT, {
+      store: require('../core/store'),
+      userId,
+      useAI
+    });
     return;
   }
   if (mode === 'preview') {
-    const expectedSubject = secondArg || DEFAULT_SUBJECT;
+    const expectedSubject = positional[0] || DEFAULT_SUBJECT;
     const result = firstArg === 'latest'
       ? await readLatestMatchingMail(auth, expectedSubject)
       : await readMail(auth, Number(firstArg), expectedSubject);
@@ -316,4 +384,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { findRecentMail, readMail, scanInbox };
+module.exports = { findRecentMail, readMail, scanInbox, parseMail, savePendingMail };

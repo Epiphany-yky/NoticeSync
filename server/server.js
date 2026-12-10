@@ -13,7 +13,25 @@ const { processRawMessage } = require('./core/pipeline');
 const auth = require('./core/auth');
 const binding = require('./core/binding');
 
+let emailSync = null;
+let mailCredentials = null;
+let emailSyncError = '';
+try {
+  emailSync = require('./email/sync');
+  mailCredentials = require('./email/credentials');
+} catch (error) {
+  emailSyncError = error.message;
+}
+
 const PORT = Number(process.argv[2] || process.env.PORT || 3001);
+
+function emailSyncEnabled() {
+  return String(process.env.EMAIL_SYNC_ENABLED || 'true').toLowerCase() !== 'false';
+}
+
+function emailUseAI() {
+  return String(process.env.EMAIL_USE_AI || 'true').toLowerCase() !== 'false';
+}
 
 function sendJson(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -79,6 +97,85 @@ const server = http.createServer(async (req, res) => {
     if (!body.group_id) return sendJson(res, 400, { error: 'group_id 不能为空' });
     const r = binding.createBindCode(uid, body.group_id);
     return sendJson(res, 200, r);
+  }
+
+  // 已绑定邮箱（脱敏）
+  if (pathname === '/api/email/status' && method === 'GET') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    if (!mailCredentials) return sendJson(res, 503, { error: '邮箱模块不可用' });
+    const emails = mailCredentials.listCredentials()
+      .filter(item => item.user_id === uid)
+      .map(item => mailCredentials.maskEmail(item.email));
+    return sendJson(res, 200, { email: emails[0] || '', emails });
+  }
+
+  // 绑定 QQ 邮箱：{ email, auth_code }
+  if (pathname === '/api/email/bind' && method === 'POST') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    if (!mailCredentials) return sendJson(res, 503, { error: '邮箱模块不可用' });
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (_) {}
+    const email = String(body.email || '').trim();
+    const authCode = String(body.auth_code || '').trim();
+    if (!email || !authCode) {
+      return sendJson(res, 400, { error: '邮箱和授权码不能为空' });
+    }
+    try {
+      const result = await mailCredentials.bindMailbox(uid, email, authCode);
+      // App 的绑定页按「一个用户一个邮箱」展示；绑定新邮箱即替换旧邮箱。
+      const targetEmail = mailCredentials.normalizeEmail(email);
+      for (const item of mailCredentials.listCredentials()) {
+        if (item.user_id === uid && item.email !== targetEmail) {
+          mailCredentials.unbindMailbox(uid, item.email);
+        }
+      }
+      if (emailSync && emailSyncEnabled()) {
+        emailSync.requestRun({ store, useAI: emailUseAI() }).catch(() => {
+          console.error('[邮箱同步] 绑定后的首次同步失败，将在下一轮重试');
+        });
+      }
+      return sendJson(res, 200, { bound: true, email: result.email });
+    } catch (error) {
+      if (error instanceof mailCredentials.MailCredentialError) {
+        return sendJson(res, 400, { error: error.message });
+      }
+      console.error('[邮箱绑定] 未预期错误');
+      return sendJson(res, 500, { error: '邮箱绑定失败，请稍后重试' });
+    }
+  }
+
+  // 解绑邮箱：App 的 DELETE 不带 body，因此缺省解绑当前用户全部邮箱。
+  if (pathname === '/api/email/unbind' && method === 'DELETE') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    if (!mailCredentials) return sendJson(res, 503, { error: '邮箱模块不可用' });
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (_) {}
+    const raw = String(body.email || '').trim();
+    const mine = mailCredentials.listCredentials().filter(item => item.user_id === uid);
+    if (mine.length === 0) return sendJson(res, 200, { unbound: false, email: '' });
+
+    let targets = mine;
+    if (raw) {
+      const normalized = raw.toLowerCase();
+      const found = mine.find(item => item.email === normalized) ||
+        mine.find(item => mailCredentials.maskEmail(item.email).toLowerCase() === normalized);
+      if (!found) return sendJson(res, 400, { error: '未找到要解绑的邮箱' });
+      targets = [found];
+    }
+
+    try {
+      for (const item of targets) {
+        mailCredentials.unbindMailbox(uid, item.email);
+      }
+      const emails = targets.map(item => mailCredentials.maskEmail(item.email));
+      return sendJson(res, 200, {
+        unbound: true,
+        email: emails.length === 1 ? emails[0] : ''
+      });
+    } catch {
+      console.error('[邮箱解绑] 未预期错误');
+      return sendJson(res, 500, { error: '邮箱解绑失败，请稍后重试' });
+    }
   }
 
   // 粘贴文本 → 解析建议（不保存）
@@ -173,4 +270,25 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log('通知数据服务已启动: http://127.0.0.1:' + PORT);
+
+  if (!emailSyncEnabled()) {
+    console.log('邮箱定时同步未启用（EMAIL_SYNC_ENABLED=false）');
+  } else if (!emailSync) {
+    console.log('邮箱定时同步未启动：' + (emailSyncError || '邮箱模块不可用'));
+  } else {
+    const useAI = emailUseAI();
+    const started = emailSync.startScheduler({
+      store,
+      intervalMs: Number(process.env.EMAIL_SYNC_INTERVAL_MS || 45000),
+      useAI
+    });
+    console.log(`邮箱定时同步已启动：间隔 ${Math.round(started.intervalMs / 1000)} 秒`);
+  }
 });
+
+function shutdown() {
+  if (emailSync) emailSync.stopScheduler();
+  server.close(() => process.exit(0));
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

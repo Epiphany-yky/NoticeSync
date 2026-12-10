@@ -79,6 +79,8 @@ function insert(record) {
     source: record.source || 'unknown',
     confidence: record.confidence || 'medium',
     status: record.status || 'pending',
+    user_id: record.user_id,
+    group_id: record.group_id,
     created_at: record.created_at || now,
     updated_at: record.updated_at || now
   };
