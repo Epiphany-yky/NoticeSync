@@ -91,6 +91,44 @@ class _GroupsScreenState extends State<GroupsScreen> {
     if (!ok) showStateError(context, state);
   }
 
+  Future<void> _unbindGroup(NoticeGroup group) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('解绑该群？'),
+        content: const Text('解绑后将不再看到该群的通知，机器人仍在该群里。'),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('解绑')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final state = AppScope.read(context);
+    final ok = await state.unbindGroup(group);
+    if (!mounted) return;
+    if (!ok) showStateError(context, state);
+  }
+
+  Future<void> _deleteGroup(NoticeGroup group) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除该群？'),
+        content: const Text('将从机器人群列表移除，并清掉所有人的绑定关系。'),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('删除')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final state = AppScope.read(context);
+    final ok = await state.deleteGroup(group);
+    if (!mounted) return;
+    if (!ok) showStateError(context, state);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -144,7 +182,17 @@ class _GroupsScreenState extends State<GroupsScreen> {
                 _GroupTile(
                   group: group,
                   subtitle: '已绑定',
-                  trailing: const Icon(Icons.check_circle, size: 20, color: Color(0xFF2E7D32)),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const Icon(Icons.check_circle, size: 20, color: Color(0xFF2E7D32)),
+                      IconButton(
+                        tooltip: '解绑该群',
+                        icon: const Icon(Icons.link_off_outlined, size: 18),
+                        onPressed: () => _unbindGroup(group),
+                      ),
+                    ],
+                  ),
                 ),
             _SectionTitle(
               title: '机器人已加入的群',
@@ -167,14 +215,20 @@ class _GroupsScreenState extends State<GroupsScreen> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      IconButton(
-                        tooltip: '备注群名',
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        onPressed: () => _renameGroup(group),
-                      ),
                       Switch(
                         value: group.enabled,
                         onChanged: (value) => _toggleGroup(group, value),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: '更多操作',
+                        onSelected: (value) {
+                          if (value == 'rename') _renameGroup(group);
+                          if (value == 'delete') _deleteGroup(group);
+                        },
+                        itemBuilder: (_) => const <PopupMenuEntry<String>>[
+                          PopupMenuItem<String>(value: 'rename', child: Text('备注群名')),
+                          PopupMenuItem<String>(value: 'delete', child: Text('删除该群')),
+                        ],
                       ),
                     ],
                   ),

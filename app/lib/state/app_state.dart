@@ -209,6 +209,31 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// 删除机器人已加入的群（连同绑定关系）。
+  Future<bool> deleteGroup(NoticeGroup group) async {
+    final done = await _run<bool>(() async {
+      await api.deleteGroup(group.groupId);
+      return true;
+    });
+    if (done != true) return false;
+    _groups = _groups.where((item) => item.groupId != group.groupId).toList(growable: false);
+    _myGroups = _myGroups.where((item) => item.groupId != group.groupId).toList(growable: false);
+    notifyListeners();
+    return true;
+  }
+
+  /// 解绑当前用户与某个群。
+  Future<bool> unbindGroup(NoticeGroup group) async {
+    final done = await _run<bool>(() async {
+      await api.unbindGroup(group.groupId);
+      return true;
+    });
+    if (done != true) return false;
+    _myGroups = _myGroups.where((item) => item.groupId != group.groupId).toList(growable: false);
+    notifyListeners();
+    return true;
+  }
+
   /// 状态流转：pending → published / discarded，published → discarded。
   Future<bool> setStatus(Notice notice, String status) async {
     final updated = await _run<Notice>(() => api.updateNotice(notice.id, <String, dynamic>{'status': status}));

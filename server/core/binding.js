@@ -85,6 +85,30 @@ function getGroupEnabled(groupId) {
   return g ? g.enabled !== false : true;
 }
 
+// 删除机器人已加入的群：同时清掉该群的绑定关系与待消费绑定码
+function removeGroup(groupId) {
+  const groups = readJsonl(GROUPS_FILE);
+  const next = groups.filter(x => x.group_id !== groupId);
+  if (next.length === groups.length) return false;
+  writeJsonl(GROUPS_FILE, next);
+
+  const ug = readJsonl(USER_GROUPS_FILE).filter(x => x.group_id !== groupId);
+  writeJsonl(USER_GROUPS_FILE, ug);
+
+  const pending = readJsonl(PENDING_FILE).filter(x => x.group_id !== groupId);
+  writeJsonl(PENDING_FILE, pending);
+  return true;
+}
+
+// 解绑当前用户与某个群
+function unbindGroup(userId, groupId) {
+  const rows = readJsonl(USER_GROUPS_FILE);
+  const next = rows.filter(x => !(x.user_id === userId && x.group_id === groupId));
+  if (next.length === rows.length) return false;
+  writeJsonl(USER_GROUPS_FILE, next);
+  return true;
+}
+
 function createBindCode(userId, groupId) {
   const gid = groupId ? String(groupId) : '';
   // 新流程允许「先拿码、后拉群」：group_id 为空时不绑定具体群
@@ -140,4 +164,4 @@ function listUserGroups(userId) {
     });
 }
 
-module.exports = { ensureGroup, listGroups, setGroupEnabled, getGroupEnabled, renameGroup, createBindCode, consumeBindCode, listUserGroups };
+module.exports = { ensureGroup, listGroups, setGroupEnabled, getGroupEnabled, renameGroup, removeGroup, unbindGroup, createBindCode, consumeBindCode, listUserGroups };

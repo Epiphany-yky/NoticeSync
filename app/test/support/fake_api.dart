@@ -156,6 +156,16 @@ class FakeApi implements NoticeApi {
   }
 
   @override
+  Future<void> deleteGroup(String groupId) async {
+    _guard();
+  }
+
+  @override
+  Future<void> unbindGroup(String groupId) async {
+    _guard();
+  }
+
+  @override
   Future<BindCode> requestBindCode({String groupId = ''}) async {
     _guard();
     return BindCode(code: '123456', expiresAt: DateTime.now().add(const Duration(minutes: 10)));

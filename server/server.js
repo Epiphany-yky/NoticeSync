@@ -155,6 +155,22 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, updated);
   }
 
+  // 解绑当前用户与某个群：DELETE /api/groups/{group_id}/mine
+  const mGroupUnbind = pathname.match(/^\/api\/groups\/([^/]+)\/mine$/);
+  if (mGroupUnbind && method === 'DELETE') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    const ok = binding.unbindGroup(uid, decodeURIComponent(mGroupUnbind[1]));
+    return sendJson(res, ok ? 204 : 404, ok ? {} : { error: '未绑定该群' });
+  }
+
+  // 删除机器人已加入的群：DELETE /api/groups/{group_id}
+  const mGroupDelete = pathname.match(/^\/api\/groups\/([^/]+)$/);
+  if (mGroupDelete && method === 'DELETE') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    const ok = binding.removeGroup(decodeURIComponent(mGroupDelete[1]));
+    return sendJson(res, ok ? 204 : 404, ok ? {} : { error: '群不存在' });
+  }
+
   // 已绑定邮箱（脱敏）
   if (pathname === '/api/email/status' && method === 'GET') {
     if (!uid) return sendJson(res, 401, { error: '未登录' });

@@ -82,6 +82,12 @@ abstract class NoticeApi {
   /// `PUT /api/groups/{group_id}`：给群设置备注名。
   Future<NoticeGroup> renameGroup(String groupId, String name);
 
+  /// `DELETE /api/groups/{group_id}`：删除机器人已加入的群。
+  Future<void> deleteGroup(String groupId);
+
+  /// `DELETE /api/groups/{group_id}/mine`：解绑当前用户与该群。
+  Future<void> unbindGroup(String groupId);
+
   Future<BindCode> requestBindCode({String groupId = ''});
 
   /// `GET /api/calendar/subscribe`：订阅 URL（含私有 token）与添加指引。
@@ -368,6 +374,16 @@ class ApiClient implements NoticeApi {
     );
     if (decoded is! Map<String, dynamic>) throw const ApiException('群名响应格式不正确');
     return NoticeGroup.fromJson(decoded);
+  }
+
+  @override
+  Future<void> deleteGroup(String groupId) async {
+    await _request('DELETE', '/api/groups/${Uri.encodeComponent(groupId)}');
+  }
+
+  @override
+  Future<void> unbindGroup(String groupId) async {
+    await _request('DELETE', '/api/groups/${Uri.encodeComponent(groupId)}/mine');
   }
 
   @override
