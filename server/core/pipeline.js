@@ -13,6 +13,8 @@ async function processRawMessage(rawText, meta, options) {
   meta = meta || {};
   options = options || {};
   const useAI = options.useAI !== false;
+  const collect = options.collect || [];
+  const filter = options.filter || [];
   const text = String(rawText || '').trim();
 
   // 1. 便宜的非通知过滤（只挡闲聊，不做字段解析）
@@ -22,9 +24,11 @@ async function processRawMessage(rawText, meta, options) {
   let parsed;
   if (useAI) {
     try {
-      parsed = await parseWithAI(text);
+      parsed = await parseWithAI(text, { collect, filter });
       parsed.ai_used = true;
       parsed.content = text;
+      // AI 判定为垃圾/广告/不匹配关键词时，直接丢弃
+      if (parsed.is_notice === false) return null;
     } catch (e) {
       // 3. AI 失败才回退规则解析
       parsed = parseNotice(text, { publisher: meta.publisher });

@@ -1,6 +1,7 @@
 import 'package:notice_app/models/app_user.dart';
 import 'package:notice_app/models/bind_code.dart';
 import 'package:notice_app/models/calendar_subscription.dart';
+import 'package:notice_app/models/keyword_prefs.dart';
 import 'package:notice_app/models/notice.dart';
 import 'package:notice_app/models/notice_group.dart';
 import 'package:notice_app/models/parsed_draft.dart';
@@ -30,6 +31,8 @@ class FakeApi implements NoticeApi {
 
   String boundEmail = '';
   int loginCount = 0;
+  List<String> collectKeywords = <String>[];
+  List<String> filterKeywords = <String>[];
 
   @override
   String baseUrl = 'http://127.0.0.1:3001';
@@ -163,6 +166,20 @@ class FakeApi implements NoticeApi {
   @override
   Future<void> unbindGroup(String groupId) async {
     _guard();
+  }
+
+  @override
+  Future<KeywordPrefs> fetchPreferences() async {
+    _guard();
+    return KeywordPrefs(collect: collectKeywords, filter: filterKeywords);
+  }
+
+  @override
+  Future<KeywordPrefs> updatePreferences(KeywordPrefs prefs) async {
+    _guard();
+    collectKeywords = prefs.collect;
+    filterKeywords = prefs.filter;
+    return prefs;
   }
 
   @override

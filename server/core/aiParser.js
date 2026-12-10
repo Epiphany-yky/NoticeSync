@@ -17,8 +17,8 @@ const AI_MODEL = process.env.AI_MODEL || 'doubao-seed-2-1-lite-260915';
 
 const CATEGORIES = ['学业考试类', '学科竞赛类', '文体活动类', '奖助评定类', '管理公示类', '征集招新类', '讲座宣讲类', '其他'];
 
-function buildSystemPrompt() {
-  return '你是校园通知解析助手。从用户消息中提取通知信息，只输出一个 JSON 对象，不要输出任何其他文字。' +
+function buildSystemPrompt(collect, filter) {
+  let prompt = '你是校园通知解析助手。从用户消息中提取通知信息，只输出一个 JSON 对象，不要输出任何其他文字。' +
     'JSON 字段：' +
     'category（只能从以下选一个：' + CATEGORIES.join('、') + '）、' +
     'title（通知主题，简短；优先取消息开头的活动/讲座/考试名称或【】《》中的标题，不要用人名当标题）、' +
@@ -26,8 +26,19 @@ function buildSystemPrompt() {
     'start_time（ISO 日期时间字符串，如"2026-11-15T14:00:00"，无法确定填空字符串）、' +
     'end_time（同上，无法确定填空字符串）、' +
     'location（地点，无法确定填空字符串）、' +
-    'confidence（high/medium/low）。' +
-    '只输出 JSON。';
+    'confidence（high/medium/low）、' +
+    'is_notice（true/false，表示这条消息是否应该作为通知收集）。' +
+    'is_notice 判断规则：广告、营销推广、优惠券、验证码、系统通知、垃圾邮件、无关闲聊输出 false。';
+  if (filter && filter.length) {
+    prompt += '消息命中以下任意过滤关键词时，is_notice 输出 false：' + filter.join('、') + '。';
+  }
+  if (collect && collect.length) {
+    prompt += '用户只关心以下收集关键词，消息必须命中至少一个才输出 is_notice=true：' + collect.join('、') + '。';
+  } else {
+    prompt += '未配置收集关键词，按正常校园通知判断。';
+  }
+  prompt += '只输出 JSON。';
+  return prompt;
 }
 
 function normalize(obj) {
@@ -39,6 +50,7 @@ function normalize(obj) {
   r.end_time = String(obj.end_time || '').trim();
   r.location = String(obj.location || '').trim();
   r.confidence = ['high', 'medium', 'low'].includes(obj.confidence) ? obj.confidence : 'medium';
+  r.is_notice = obj.is_notice !== false;
   return r;
 }
 
@@ -46,15 +58,16 @@ function stripCodeFence(s) {
   return String(s).replace(/```json/gi, '').replace(/```/g, '').trim();
 }
 
-async function parseWithAI(text) {
+async function parseWithAI(text, options) {
   if (!AI_API_KEY) {
     throw new Error('未配置 AI_API_KEY');
   }
+  const opts = options || {};
   const reqBody = {
     model: AI_MODEL,
     temperature: 0,
     messages: [
-      { role: 'system', content: buildSystemPrompt() },
+      { role: 'system', content: buildSystemPrompt(opts.collect, opts.filter) },
       { role: 'user', content: String(text) }
     ]
   };

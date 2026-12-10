@@ -7,6 +7,7 @@ import '../app_config.dart';
 import '../models/app_user.dart';
 import '../models/bind_code.dart';
 import '../models/calendar_subscription.dart';
+import '../models/keyword_prefs.dart';
 import '../models/notice.dart';
 import '../models/notice_group.dart';
 import '../models/parsed_draft.dart';
@@ -87,6 +88,12 @@ abstract class NoticeApi {
 
   /// `DELETE /api/groups/{group_id}/mine`：解绑当前用户与该群。
   Future<void> unbindGroup(String groupId);
+
+  /// `GET /api/preferences`：读取收集偏好。
+  Future<KeywordPrefs> fetchPreferences();
+
+  /// `PUT /api/preferences`：保存收集偏好。
+  Future<KeywordPrefs> updatePreferences(KeywordPrefs prefs);
 
   Future<BindCode> requestBindCode({String groupId = ''});
 
@@ -384,6 +391,20 @@ class ApiClient implements NoticeApi {
   @override
   Future<void> unbindGroup(String groupId) async {
     await _request('DELETE', '/api/groups/${Uri.encodeComponent(groupId)}/mine');
+  }
+
+  @override
+  Future<KeywordPrefs> fetchPreferences() async {
+    final decoded = await _request('GET', '/api/preferences');
+    if (decoded is! Map<String, dynamic>) throw const ApiException('偏好响应格式不正确');
+    return KeywordPrefs.fromJson(decoded);
+  }
+
+  @override
+  Future<KeywordPrefs> updatePreferences(KeywordPrefs prefs) async {
+    final decoded = await _request('PUT', '/api/preferences', body: prefs.toJson());
+    if (decoded is! Map<String, dynamic>) throw const ApiException('偏好响应格式不正确');
+    return KeywordPrefs.fromJson(decoded);
   }
 
   @override

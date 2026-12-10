@@ -174,7 +174,11 @@ async function scanInbox(auth, { limit = DEFAULT_BATCH_SIZE, cursor } = {}) {
 
 async function parseMail(rawText, meta, options) {
   const opts = options || {};
-  return processRawMessage(rawText, meta, { useAI: opts.useAI === true });
+  return processRawMessage(rawText, meta, {
+    useAI: opts.useAI === true,
+    collect: opts.collect || [],
+    filter: opts.filter || []
+  });
 }
 
 function normalizeTitle(title) {

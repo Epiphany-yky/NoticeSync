@@ -8,6 +8,7 @@
 
 const credentials = require('./credentials');
 const cursorStore = require('./cursor_store');
+const preferences = require('../core/preferences');
 const { scanInbox, parseMail, savePendingMail } = require('./qq_mail');
 
 const DEFAULT_INTERVAL_MS = 45000;
@@ -42,6 +43,7 @@ async function syncMailbox(store, binding, options) {
     return { email: credentials.maskEmail(email), scanned: 0, saved: 0, error: '凭证不存在，请重新绑定' };
   }
 
+  const keywords = preferences.getKeywords(userId);
   const cursor = cursorStore.getCursor(userId, email);
   const batch = await scanInbox(auth, {
     limit: Number(opts.limit || DEFAULT_LIMIT),
@@ -51,7 +53,11 @@ async function syncMailbox(store, binding, options) {
   let saved = 0;
   for (const mail of batch.messages) {
     if (mail.reason || !mail.content) continue;
-    const notice = await parseMail(mail.rawText, mail.meta, { useAI: opts.useAI !== false });
+    const notice = await parseMail(mail.rawText, mail.meta, {
+      useAI: opts.useAI !== false,
+      collect: keywords.collect,
+      filter: keywords.filter
+    });
     if (!notice) continue;
     const result = savePendingMail(store, userId, auth, mail, notice);
     if (!result.duplicate) saved += 1;

@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import 'calendar_subscribe_screen.dart';
 import 'email_bind_screen.dart';
 import 'groups_screen.dart';
+import 'preferences_screen.dart';
 
 /// 「我的」页：账号、群绑定、邮箱绑定、订阅日历、服务器地址、退出登录。
 class ProfileScreen extends StatelessWidget {
@@ -136,6 +137,19 @@ class ProfileScreen extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const EmailBindScreen()),
+            ),
+          ),
+          const Divider(indent: 16, endIndent: 16),
+          ListTile(
+            leading: const Icon(Icons.tune_outlined),
+            title: const Text('收集设置'),
+            subtitle: Text(
+              '配置收集关键词与过滤关键词（邮箱渠道）',
+              style: captionStyleOf(context),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const PreferencesScreen()),
             ),
           ),
           const Divider(indent: 16, endIndent: 16),

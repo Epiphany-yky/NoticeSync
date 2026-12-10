@@ -13,6 +13,7 @@ const { processRawMessage } = require('./core/pipeline');
 const auth = require('./core/auth');
 const binding = require('./core/binding');
 const calendar = require('./core/calendar');
+const preferences = require('./core/preferences');
 
 let emailSync = null;
 let mailCredentials = null;
@@ -125,6 +126,23 @@ const server = http.createServer(async (req, res) => {
     // 新流程：不选群直接拿码；group_id 为空表示「先拿码、后拉群」
     const r = binding.createBindCode(uid, body.group_id || '');
     return sendJson(res, 200, r);
+  }
+
+  // 收集偏好：GET/PUT /api/preferences  { "collect": [], "filter": [] }
+  if (pathname === '/api/preferences' && method === 'GET') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    return sendJson(res, 200, preferences.getKeywords(uid));
+  }
+
+  if (pathname === '/api/preferences' && method === 'PUT') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (_) {}
+    if (!Array.isArray(body.collect) || !Array.isArray(body.filter)) {
+      return sendJson(res, 400, { error: 'collect 和 filter 必须是数组' });
+    }
+    const saved = preferences.setKeywords(uid, body.collect, body.filter);
+    return sendJson(res, 200, saved);
   }
 
   // 群采集开关：PUT /api/groups/{group_id}/enabled  { "enabled": true|false }

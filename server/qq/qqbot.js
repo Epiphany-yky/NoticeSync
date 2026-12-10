@@ -17,6 +17,7 @@ const path = require('path');
 const { processRawMessage } = require('../core/pipeline');
 const store = require('../core/store');
 const binding = require('../core/binding');
+const preferences = require('../core/preferences');
 
 const WS_URL = 'wss://api.sgroup.qq.com/websocket';
 const TOKEN_URL = 'https://bots.qq.com/app/getAppAccessToken';
@@ -153,6 +154,9 @@ async function handleGroupMessage(d) {
     group_id: groupId,
     user_id: userId,
     message_time: timeText
+  }, {
+    collect: preferences.getGlobalKeywords().collect,
+    filter: preferences.getGlobalKeywords().filter
   });
   if (!notice) {
     console.log('[过滤] 非通知消息，已忽略');

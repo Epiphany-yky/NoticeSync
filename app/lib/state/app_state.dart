@@ -6,6 +6,7 @@ import '../app_config.dart';
 import '../models/app_user.dart';
 import '../models/bind_code.dart';
 import '../models/calendar_subscription.dart';
+import '../models/keyword_prefs.dart';
 import '../models/notice.dart';
 import '../models/notice_group.dart';
 import '../models/parsed_draft.dart';
@@ -232,6 +233,17 @@ class AppState extends ChangeNotifier {
     _myGroups = _myGroups.where((item) => item.groupId != group.groupId).toList(growable: false);
     notifyListeners();
     return true;
+  }
+
+  /// 读取收集偏好。
+  Future<KeywordPrefs?> loadPreferences() {
+    return _run<KeywordPrefs>(() => api.fetchPreferences());
+  }
+
+  /// 保存收集偏好。
+  Future<bool> savePreferences(KeywordPrefs prefs) async {
+    final saved = await _run<KeywordPrefs>(() => api.updatePreferences(prefs));
+    return saved != null;
   }
 
   /// 状态流转：pending → published / discarded，published → discarded。
