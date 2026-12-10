@@ -251,7 +251,12 @@ class AppState extends ChangeNotifier {
     final updated = await _run<Notice>(() => api.updateNotice(notice.id, <String, dynamic>{'status': status}));
     if (updated == null) return false;
     _replace(_notices, updated);
-    _replace(_pending, updated);
+    // 离开待确认状态后，直接从待确认列表移除（确认/丢弃都立即消失）
+    if (updated.isPending) {
+      _replace(_pending, updated);
+    } else {
+      _pending = _pending.where((item) => item.id != updated.id).toList(growable: false);
+    }
     notifyListeners();
     return true;
   }
