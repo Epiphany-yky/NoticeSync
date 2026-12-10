@@ -12,6 +12,7 @@ const store = require('./core/store');
 const { processRawMessage } = require('./core/pipeline');
 const auth = require('./core/auth');
 const binding = require('./core/binding');
+const calendar = require('./core/calendar');
 
 let emailSync = null;
 let mailCredentials = null;
@@ -52,6 +53,24 @@ function getAuthUser(req) {
   if (!m) return null;
   const payload = auth.verifyToken(m[1]);
   return payload ? payload.uid : null;
+}
+
+// 当前用户绑定群的 group_id 列表（字符串）
+function myGroupIds(uid) {
+  return binding.listUserGroups(uid).map(g => String(g.group_id));
+}
+
+// 通知归属判断：邮箱/上传只看本人；群通知看绑定群；无主历史数据暂时公开
+function canAccess(item, uid, groupIds) {
+  const owner = item.user_id ? String(item.user_id) : '';
+  const src = item.source || '';
+  if (src === 'email' || src === 'upload') return owner === String(uid);
+  if (src === 'qq') {
+    if (item.group_id) return groupIds.includes(String(item.group_id));
+    return true;
+  }
+  if (owner) return owner === String(uid);
+  return true;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -192,18 +211,22 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { parsed });
   }
 
-  // 列表
+  // 列表（按登录用户过滤）
   if (pathname === '/api/notices' && method === 'GET') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
     const query = {
       status: url.searchParams.get('status') || undefined,
       category: url.searchParams.get('category') || undefined,
       keyword: url.searchParams.get('keyword') || undefined
     };
-    return sendJson(res, 200, { notices: store.list(query) });
+    const groups = myGroupIds(uid);
+    const notices = store.list(query).filter(n => canAccess(n, uid, groups));
+    return sendJson(res, 200, { notices });
   }
 
-  // 主动上传/确认入库
+  // 主动上传/确认入库（需要登录，归属当前用户）
   if (pathname === '/api/notices' && method === 'POST') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
     let body = {};
     try { body = JSON.parse(await readBody(req)); } catch (_) {}
     if (!body.title || !body.content) {
@@ -220,34 +243,79 @@ const server = http.createServer(async (req, res) => {
       location: body.location,
       source: body.source || 'upload',
       confidence: body.confidence,
-      status: body.status || 'pending'
+      status: body.status || 'pending',
+      user_id: uid
     };
+    const groups = myGroupIds(uid);
     const dup = store.findDuplicate(record);
-    if (dup) return sendJson(res, 200, { notice: dup, duplicated: true });
+    // 重复命中但属于别人时，不能返回别人的记录，改按新记录入库
+    if (dup && canAccess(dup, uid, groups)) {
+      return sendJson(res, 200, { notice: dup, duplicated: true });
+    }
     const saved = store.insert(record);
     return sendJson(res, 201, saved);
   }
 
-  // 待确认列表
+  // 待确认列表（按登录用户过滤）
   if (pathname === '/api/pending' && method === 'GET') {
-    return sendJson(res, 200, { notices: store.list({ status: 'pending' }) });
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    const groups = myGroupIds(uid);
+    const notices = store.list({ status: 'pending' }).filter(n => canAccess(n, uid, groups));
+    return sendJson(res, 200, { notices });
+  }
+
+  // 订阅日历：返回带私有 token 的订阅地址（需登录）
+  if (pathname === '/api/calendar/subscribe' && method === 'GET') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    const token = calendar.issueToken(uid);
+    const publicBase = String(process.env.NOTICESYNC_PUBLIC_BASE || '').replace(/\/+$/, '');
+    const host = publicBase || `http://${req.headers.host || `127.0.0.1:${PORT}`}`;
+    const url = `${host}/api/calendar/ics?token=${token}`;
+    return sendJson(res, 200, {
+      url,
+      token,
+      instructions: [
+        '打开手机系统日历',
+        '选择「添加日历」或「从链接/URL 订阅」',
+        '粘贴订阅链接并保存，已发布的通知会自动更新进日历',
+        '该链接包含你的私有凭证，请不要分享给他人'
+      ]
+    });
+  }
+
+  // ICS 订阅源：用 token 鉴权，无需登录
+  if (pathname === '/api/calendar/ics' && method === 'GET') {
+    const ownerId = calendar.getUserIdByToken(url.searchParams.get('token') || '');
+    if (!ownerId) return sendJson(res, 401, { error: '订阅链接无效或已失效' });
+    const groups = myGroupIds(ownerId);
+    const notices = store.list({ status: 'published' }).filter(n => canAccess(n, ownerId, groups));
+    res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8' });
+    return res.end(calendar.buildIcs(notices));
   }
 
   // 回看原文
   const mRaw = pathname.match(/^\/api\/notices\/([^/]+)\/raw$/);
   if (mRaw && method === 'GET') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
     const id = decodeURIComponent(mRaw[1]);
     const item = store.findById(id);
     if (!item) return sendJson(res, 404, { error: '通知不存在' });
+    if (!canAccess(item, uid, myGroupIds(uid))) {
+      return sendJson(res, 403, { error: '没有权限查看该通知' });
+    }
     return sendJson(res, 200, { id: item.id, raw: item.content });
   }
 
   // 单条操作
   const mItem = pathname.match(/^\/api\/notices\/([^/]+)$/);
   if (mItem) {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
     const id = decodeURIComponent(mItem[1]);
     const item = store.findById(id);
     if (!item) return sendJson(res, 404, { error: '通知不存在' });
+    if (!canAccess(item, uid, myGroupIds(uid))) {
+      return sendJson(res, 403, { error: '没有权限操作该通知' });
+    }
 
     if (method === 'GET') {
       return sendJson(res, 200, item);
