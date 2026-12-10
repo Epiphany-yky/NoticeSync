@@ -41,7 +41,7 @@ function ensureGroup(groupId, name) {
   const groups = readJsonl(GROUPS_FILE);
   let g = groups.find(x => x.group_id === groupId);
   if (!g) {
-    g = { group_id: groupId, name: name || '', created_at: new Date().toISOString() };
+    g = { group_id: groupId, name: name || '', enabled: true, created_at: new Date().toISOString() };
     groups.push(g);
     writeJsonl(GROUPS_FILE, groups);
   }
@@ -49,7 +49,27 @@ function ensureGroup(groupId, name) {
 }
 
 function listGroups() {
-  return readJsonl(GROUPS_FILE);
+  return readJsonl(GROUPS_FILE).map(g => ({
+    group_id: g.group_id,
+    name: g.name || '',
+    enabled: g.enabled !== false,
+    created_at: g.created_at
+  }));
+}
+
+function setGroupEnabled(groupId, enabled) {
+  const groups = readJsonl(GROUPS_FILE);
+  const g = groups.find(x => x.group_id === groupId);
+  if (!g) return null;
+  g.enabled = !!enabled;
+  writeJsonl(GROUPS_FILE, groups);
+  return { group_id: g.group_id, name: g.name || '', enabled: g.enabled };
+}
+
+function getGroupEnabled(groupId) {
+  const g = readJsonl(GROUPS_FILE).find(x => x.group_id === groupId);
+  // 未登记的群默认开启（首次消息会自动登记）
+  return g ? g.enabled !== false : true;
 }
 
 function createBindCode(userId, groupId) {
@@ -107,4 +127,4 @@ function listUserGroups(userId) {
     });
 }
 
-module.exports = { ensureGroup, listGroups, createBindCode, consumeBindCode, listUserGroups };
+module.exports = { ensureGroup, listGroups, setGroupEnabled, getGroupEnabled, createBindCode, consumeBindCode, listUserGroups };

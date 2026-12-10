@@ -127,6 +127,21 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, r);
   }
 
+  // 群采集开关：PUT /api/groups/{group_id}/enabled  { "enabled": true|false }
+  const mGroupEnabled = pathname.match(/^\/api\/groups\/([^/]+)\/enabled$/);
+  if (mGroupEnabled && method === 'PUT') {
+    if (!uid) return sendJson(res, 401, { error: '未登录' });
+    let body = {};
+    try { body = JSON.parse(await readBody(req)); } catch (_) {}
+    if (typeof body.enabled !== 'boolean') {
+      return sendJson(res, 400, { error: 'enabled 必须是布尔值' });
+    }
+    const groupId = decodeURIComponent(mGroupEnabled[1]);
+    const updated = binding.setGroupEnabled(groupId, body.enabled);
+    if (!updated) return sendJson(res, 404, { error: '群不存在' });
+    return sendJson(res, 200, updated);
+  }
+
   // 已绑定邮箱（脱敏）
   if (pathname === '/api/email/status' && method === 'GET') {
     if (!uid) return sendJson(res, 401, { error: '未登录' });

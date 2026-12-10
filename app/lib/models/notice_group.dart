@@ -4,6 +4,7 @@ class NoticeGroup {
     required this.groupId,
     this.name = '',
     this.boundAt = '',
+    this.enabled = true,
   });
 
   final String groupId;
@@ -12,12 +13,16 @@ class NoticeGroup {
   /// 仅 `/api/groups/mine` 返回，ISO 时间字符串。
   final String boundAt;
 
+  /// 该群是否开启消息采集（仅 `/api/groups` 返回）。
+  final bool enabled;
+
   factory NoticeGroup.fromJson(Map<String, dynamic> json) {
     String read(String key) => (json[key] ?? '').toString();
     return NoticeGroup(
       groupId: read('group_id'),
       name: read('name'),
       boundAt: read('bound_at'),
+      enabled: json['enabled'] != false,
     );
   }
 

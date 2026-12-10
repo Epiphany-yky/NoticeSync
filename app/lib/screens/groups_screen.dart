@@ -56,6 +56,13 @@ class _GroupsScreenState extends State<GroupsScreen> {
     await state.refreshGroups();
   }
 
+  Future<void> _toggleGroup(NoticeGroup group, bool enabled) async {
+    final state = AppScope.read(context);
+    final ok = await state.setGroupEnabled(group, enabled);
+    if (!mounted) return;
+    if (!ok) showStateError(context, state);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -129,9 +136,10 @@ class _GroupsScreenState extends State<GroupsScreen> {
                 _GroupTile(
                   group: group,
                   subtitle: boundIds.contains(group.groupId) ? '已绑定，通知可见' : '未绑定，可在该群发送绑定指令',
-                  trailing: boundIds.contains(group.groupId)
-                      ? const Icon(Icons.check_circle, size: 20, color: Color(0xFF2E7D32))
-                      : const Icon(Icons.pin_outlined, size: 20, color: Color(0xFF9AA3B2)),
+                  trailing: Switch(
+                    value: group.enabled,
+                    onChanged: (value) => _toggleGroup(group, value),
+                  ),
                 ),
           ],
         ),

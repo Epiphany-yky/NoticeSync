@@ -128,6 +128,20 @@ class FakeApi implements NoticeApi {
   }
 
   @override
+  Future<NoticeGroup> setGroupEnabled(String groupId, bool enabled) async {
+    _guard();
+    final group = groups.firstWhere(
+      (item) => item.groupId == groupId,
+      orElse: () => NoticeGroup(groupId: groupId),
+    );
+    return NoticeGroup(
+      groupId: group.groupId,
+      name: group.name,
+      enabled: enabled,
+    );
+  }
+
+  @override
   Future<BindCode> requestBindCode({String groupId = ''}) async {
     _guard();
     return BindCode(code: '123456', expiresAt: DateTime.now().add(const Duration(minutes: 10)));

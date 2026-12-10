@@ -80,6 +80,16 @@ function stripTags(text) {
 
 async function handleGroupMessage(d) {
   const groupId = d.group_openid || '';
+
+  // 群消息自动登记（官方无「群列表」接口，用事件/消息兜底）
+  if (groupId) binding.ensureGroup(groupId, '');
+
+  // 群采集开关：关闭的群直接忽略，不解析不入库
+  if (groupId && !binding.getGroupEnabled(groupId)) {
+    console.log(`[过滤] 群 ${groupId} 已关闭采集，忽略该消息`);
+    return;
+  }
+
   const author = d.author || {};
   const userId = String(author.id || '');
   const name = author.username || author.id || userId;
