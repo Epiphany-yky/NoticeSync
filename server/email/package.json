@@ -1,0 +1,14 @@
+{
+  "name": "noticesync-email",
+  "private": true,
+  "scripts": {
+    "check:qq-mail": "powershell.exe -NoProfile -File ./qq_mail.ps1",
+    "preview:qq-mail": "powershell.exe -NoProfile -File ./qq_mail.ps1 -Preview",
+    "import:qq-mail": "powershell.exe -NoProfile -File ./qq_mail.ps1 -Import",
+    "sync:qq-mail": "powershell.exe -NoProfile -File ./qq_mail.ps1 -Sync"
+  },
+  "dependencies": {
+    "imapflow": "2.12.2",
+    "mailparser": "3.15.2"
+  }
+}
