@@ -225,6 +225,7 @@ async function connect() {
         // ignore
       } else if (op === 0) { // Dispatch
         const t = payload.t;
+        console.log('[事件] ' + t + (d.group_openid ? ' 群=' + d.group_openid : ''));
         if (t === 'READY') {
           console.log('鉴权成功，机器人就绪，开始接收群消息');
           refreshGroupNames().catch(() => {});
