@@ -7,7 +7,7 @@ import '../utils/date_time_utils.dart';
 /// 首页三视图（临期 / 时间线 / 全部）的筛选规则。
 ///
 /// 规则来源：`项目计划.md`「完整流程 · 5 日常使用」——
-/// 临期 = 7 天内截止或开始；时间线 = 按日历排列；全部 = 可筛选搜索。
+/// 临期 = 7 天内截止（无截止时间则看开始时间）；时间线 = 按日历排列；全部 = 可筛选搜索。
 class NoticeFilters {
   NoticeFilters._();
 
@@ -16,17 +16,17 @@ class NoticeFilters {
     return notices.where((notice) => !notice.isDiscarded).toList(growable: false);
   }
 
-  /// 临期：参考时间落在 [今天 - 12 小时, 今天 + 7 天) 内，按时间升序。
+  /// 临期：截止时间落在 [今天 - 12 小时, 今天 + 7 天) 内，按截止时间升序。
   static List<Notice> upcoming(List<Notice> notices, {DateTime? now, int days = AppConfig.upcomingWindowDays}) {
     final current = now ?? DateTime.now();
     final lowerBound = current.subtract(const Duration(hours: 12));
     final upperBound = current.add(Duration(days: days));
     final result = visible(notices).where((notice) {
-      final time = notice.referenceTime;
+      final time = notice.deadlineTime;
       if (time == null) return false;
       return time.isAfter(lowerBound) && time.isBefore(upperBound);
     }).toList();
-    result.sort((a, b) => a.referenceTime!.compareTo(b.referenceTime!));
+    result.sort((a, b) => a.deadlineTime!.compareTo(b.deadlineTime!));
     return result;
   }
 

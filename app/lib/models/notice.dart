@@ -129,6 +129,9 @@ class Notice {
   /// 排序与「临期」判断使用的参考时间：开始时间 → 结束时间 → 入库时间。
   DateTime? get referenceTime => startAt ?? endAt ?? createdAtAt;
 
+  /// 「临期」判断与排序使用的截止时间：结束时间 → 开始时间 → 入库时间。
+  DateTime? get deadlineTime => endAt ?? startAt ?? createdAtAt;
+
   bool get isPending => status == statusPending;
 
   bool get isPublished => status == statusPublished;
